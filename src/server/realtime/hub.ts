@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import { kindAcceptsEvent, type OverlayKindName } from "@/lib/overlay/config";
+import type { OverlayKindName } from "@/lib/overlay/config";
 import { WS_CLOSE, WS_PATH, type BusMessage, type ServerMessage } from "@/lib/realtime/protocol";
 import { readSessionFromCookieHeader, validateSessionToken } from "../auth/session";
 import { log } from "../log";
@@ -177,9 +177,9 @@ export class RealtimeHub {
         this.opts.onProviderControl(m);
         return;
       case "event":
-        for (const c of room ?? []) {
-          if (c.role === "dashboard" || kindAcceptsEvent(c.kind, m.event.type)) this.send(c, { t: "event", event: m.event });
-        }
+        // Every overlay receives the (small) event stream: since Milestone 2 any overlay can hold any
+        // widget, and effects such as Audio Reactive Particles react to event energy.
+        for (const c of room ?? []) this.send(c, { t: "event", event: m.event });
         return;
       case "config":
         for (const c of room ?? []) {

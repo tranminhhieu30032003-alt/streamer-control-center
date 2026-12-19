@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { KIND_LABEL, OVERLAY_KINDS, RESOLUTION_PRESETS, type OverlayKindName } from "@/lib/overlay/config";
 import { api } from "@/components/dashboard/api";
@@ -48,7 +49,7 @@ export default function OverlayStudioPage() {
     <>
       <PageHeader
         title="Overlay Studio"
-        subtitle="Tạo overlay, lấy URL HTTPS riêng để thêm vào TikTok LIVE Studio (nguồn Link/Browser). Trình chỉnh sửa Canvas kéo-thả, preset và layer sẽ có ở Milestone 2."
+        subtitle="Tạo overlay, thiết kế bằng Studio kéo-thả, rồi lấy URL HTTPS riêng để thêm vào TikTok LIVE Studio (nguồn Link/Browser)."
       />
       <div className="grid gap-4 xl:grid-cols-[380px_1fr]">
         <div className="space-y-4">
@@ -265,6 +266,13 @@ function OverlayDetail({
         )}
         {KIND_NOTE[overlay.kind] && <p className="mt-3 text-xs text-muted">{KIND_NOTE[overlay.kind]}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
+          <Link
+            href={`/dashboard/overlays/${overlay.id}/studio`}
+            data-testid="open-studio"
+            className="inline-flex items-center rounded-xl bg-gradient-to-r from-cyan to-blue px-4 py-2 text-sm font-semibold text-bg shadow-[0_0_16px_rgba(0,229,255,.3)]"
+          >
+            Mở Studio
+          </Link>
           <Button
             variant="outline"
             busy={busy === "rotate"}

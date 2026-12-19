@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { StreamEventDTO } from "@/lib/events/schema";
-import type { OverlayConfig, OverlayKindName } from "@/lib/overlay/config";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { OverlayKindName, ResolvedOverlayConfig } from "@/lib/overlay/config";
 import { RealtimeClient, type SocketState } from "@/lib/realtime/client";
-import { BackgroundLayer } from "./BackgroundLayer";
-import { ChatFeed } from "./ChatFeed";
-import { GiftAlerts, type GiftAlertsHandle } from "./GiftAlerts";
+import { bumpEnergy } from "./effects/energy";
+import { tickerStats } from "./effects/ticker";
+import { LiveBus, LiveBusCtx } from "./LiveBus";
+import { OverlayStage } from "./OverlayStage";
 
 export interface OverlayInitial {
   overlayId: string;
@@ -14,12 +14,10 @@ export interface OverlayInitial {
   width: number;
   height: number;
   version: number;
-  config: OverlayConfig;
+  config: ResolvedOverlayConfig;
 }
 
-const SHOWS_BG = new Set<OverlayKindName>(["BACKGROUND", "MAIN", "ALL_IN_ONE"]);
-const SHOWS_GIFT = new Set<OverlayKindName>(["GIFT", "MAIN", "ALL_IN_ONE"]);
-const SHOWS_CHAT = new Set<OverlayKindName>(["CHAT", "MAIN", "ALL_IN_ONE"]);
+const ENERGY: Record<string, number> = { GIFT: 0.7, LIKE: 0.15, SHARE: 0.3, FOLLOW: 0.25, CHAT: 0.1 };
 
 /**
  * Overlay runtime. Holds exactly one WebSocket, reloads its config when the dashboard changes
@@ -30,11 +28,11 @@ export function OverlayRenderer({ token, initial }: { token: string; initial: Ov
   const [state, setState] = useState(initial);
   const [socket, setSocket] = useState<SocketState>("connecting");
   const [revoked, setRevoked] = useState(false);
-  const [chat, setChat] = useState<StreamEventDTO[]>([]);
+  const [viewport, setViewport] = useState<{ w: number; h: number } | null>(null);
   const versionRef = useRef(initial.version);
-  const configRef = useRef(initial.config);
-  const gifts = useRef<GiftAlertsHandle>(null);
+  const bus = useMemo(() => new LiveBus(), []);
   const [debug] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("debug"));
+  const [stats, setStats] = useState("");
 
   const reloadConfig = useCallback(async () => {
     const res = await fetch(`/api/public/overlay/${token}`, { cache: "no-store" });
@@ -46,10 +44,16 @@ export function OverlayRenderer({ token, initial }: { token: string; initial: Ov
     const next = (await res.json()) as OverlayInitial;
     if (next.version >= versionRef.current) {
       versionRef.current = next.version;
-      configRef.current = next.config;
       setState(next);
     }
   }, [token]);
+
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     const preview = new URLSearchParams(window.location.search).get("preview") === "1";
@@ -68,14 +72,10 @@ export function OverlayRenderer({ token, initial }: { token: string; initial: Ov
       if (m.t === "config" && m.version > versionRef.current) void reloadConfig();
       else if (m.t === "command") {
         if (m.command.type === "reload") window.location.reload();
-        if (m.command.type === "clear-queue") gifts.current?.clear();
+        if (m.command.type === "clear-queue") bus.emit({ kind: "clear" });
       } else if (m.t === "event") {
-        const e = m.event;
-        if (e.isDemo && !configRef.current.alerts.showDemo) return;
-        if (e.type === "GIFT") gifts.current?.push(e);
-        if (e.type === "CHAT" || e.type === "FOLLOW" || e.type === "GIFT") {
-          setChat((list) => [...list, e].slice(-configRef.current.chat.maxLines));
-        }
+        bumpEnergy(ENERGY[m.event.type] ?? 0.05);
+        bus.emit({ kind: "event", event: m.event });
       }
     });
     client.start();
@@ -84,26 +84,41 @@ export function OverlayRenderer({ token, initial }: { token: string; initial: Ov
       offMsg();
       client.stop();
     };
-  }, [token, reloadConfig]);
+  }, [token, reloadConfig, bus]);
+
+  useEffect(() => {
+    if (!debug) return;
+    const id = setInterval(() => {
+      const s = tickerStats();
+      setStats(`q ${s.quality.toFixed(2)} · ${s.workMs}ms · ${s.subscribers} fx`);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [debug]);
 
   if (revoked) return <div className="ov-root" data-overlay-state="revoked" />;
 
-  const { kind, config } = state;
-  const reduced = config.performance.reducedMotion;
+  const { width, height, config } = state;
+  // LIVE Studio sizes the source to the overlay resolution (scale 1); other windows letterbox.
+  const scale = viewport ? Math.min(viewport.w / width, viewport.h / height) : 1;
+  const offsetX = viewport ? (viewport.w - width * scale) / 2 : 0;
+  const offsetY = viewport ? (viewport.h - height * scale) / 2 : 0;
+  const bgEffects = config.background.enabled ? config.background.layers.filter((l) => l.enabled).map((l) => l.effect).join(",") : "";
   return (
     <div
-      className={`ov-root${reduced ? " reduced" : ""}${kind === "CHAT" ? " chat-only" : ""}`}
+      className="ov-root"
       data-overlay-state="ready"
       data-socket={socket}
       data-version={state.version}
-      data-bg={config.background.effect}
+      data-bg={bgEffects || "none"}
     >
-      {SHOWS_BG.has(kind) && <BackgroundLayer bg={config.background} perf={config.performance} />}
-      {SHOWS_CHAT.has(kind) && <ChatFeed events={chat} kind={kind} />}
-      {SHOWS_GIFT.has(kind) && <GiftAlerts ref={gifts} durationMs={config.alerts.durationMs} />}
+      <LiveBusCtx.Provider value={bus}>
+        <div style={{ position: "absolute", left: offsetX, top: offsetY }}>
+          <OverlayStage config={config} width={width} height={height} scale={scale} />
+        </div>
+      </LiveBusCtx.Provider>
       {debug && (
         <div className="ov-debug">
-          {kind} · v{state.version} · ws: {socket}
+          {state.kind} · v{state.version} · ws: {socket} · {stats}
         </div>
       )}
     </div>

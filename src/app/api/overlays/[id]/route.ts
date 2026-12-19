@@ -10,6 +10,8 @@ import {
   mergeOverlayConfig,
   normalizeOverlayConfig,
   overlayConfigPatchSchema,
+  resolveLayout,
+  scaleLayout,
 } from "@/lib/overlay/config";
 
 type Ctx = RouteContext<"/api/overlays/[id]">;
@@ -35,7 +37,14 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
   const input = await readJson(req, patchSchema);
   const current = await db().overlay.findFirst({ where: { id, userId: user.id } });
   if (!current) throw new HttpError(404, "not_found", "Không tìm thấy overlay");
-  const config = input.config ? mergeOverlayConfig(normalizeOverlayConfig(current.config), input.config) : undefined;
+  let config = input.config ? mergeOverlayConfig(normalizeOverlayConfig(current.config), input.config) : undefined;
+  // Resolution change without an explicit new layout: rescale the existing elements.
+  const newW = input.width ?? current.width;
+  const newH = input.height ?? current.height;
+  if ((newW !== current.width || newH !== current.height) && !input.config?.layout) {
+    const base = resolveLayout(current.kind, current.width, current.height, config ?? normalizeOverlayConfig(current.config));
+    config = { ...base, layout: scaleLayout(base.layout, current.width, current.height, newW, newH) };
+  }
   const updated = await db().overlay.update({
     where: { id },
     data: {

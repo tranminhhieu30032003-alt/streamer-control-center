@@ -32,11 +32,6 @@ const PLANNED: Record<string, { title: string; milestone: number; items: string[
     milestone: 4,
     items: ["Upload ảnh/video/âm thanh có kiểm soát định dạng và dung lượng", "Lưu trữ cloud (cần cấu hình Storage)"],
   },
-  scenes: {
-    title: "Scene Manager",
-    milestone: 2,
-    items: ["Starting Soon, Main Gaming, Full Gameplay, Just Chatting, Gift Celebration, Break Time, Ending", "Lưu nhiều cấu hình scene", "Hướng dẫn quản lý scene trong TikTok LIVE Studio (chưa có API tự chuyển scene)"],
-  },
 };
 
 export default async function PlannedSection({ params }: { params: Promise<{ section: string }> }) {

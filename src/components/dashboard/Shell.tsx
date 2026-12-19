@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { NAV } from "./nav";
+import { CURRENT_MILESTONE, NAV } from "./nav";
 import { RealtimeProvider, useRealtime } from "./RealtimeProvider";
 import { socketStatus } from "./status";
 import { StatusBadge, cx } from "./ui";
@@ -76,7 +76,7 @@ function Sidebar({ user }: { user: ShellUser }) {
               >
                 <span className="w-4 text-center opacity-80">{item.icon}</span>
                 <span className="flex-1 truncate">{item.label}</span>
-                {item.milestone > 1 && (
+                {item.milestone > CURRENT_MILESTONE && (
                   <span className="rounded bg-white/5 px-1.5 text-[9px] font-semibold text-muted">M{item.milestone}</span>
                 )}
               </Link>

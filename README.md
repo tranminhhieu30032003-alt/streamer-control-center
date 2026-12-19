@@ -3,7 +3,9 @@
 Nền tảng điều khiển livestream Gaming cho **TikTok LIVE Studio** (mở rộng được sang OBS Studio):
 Dashboard quản trị, Overlay Engine với URL riêng cho từng overlay, và Realtime Event Engine.
 
-> Trạng thái hiện tại: **Milestone 1 – Core Foundation hoàn thành.** Xem [Trạng thái tính năng](#trạng-thái-tính-năng) và [Kết quả kiểm thử](#kết-quả-kiểm-thử).
+> Trạng thái hiện tại: **Milestone 2 – Overlay Studio, Gaming Background, Animation, Scene Manager hoàn thành.**
+> Tài liệu dự án: [docs/](docs/PROJECT_CONTEXT.md) (context, status, log, kiến trúc, database, API, deploy).
+> Xem [Trạng thái tính năng](#trạng-thái-tính-năng) và [Kết quả kiểm thử](#kết-quả-kiểm-thử).
 
 ---
 
@@ -35,14 +37,14 @@ Dashboard quản trị, Overlay Engine với URL riêng cho từng overlay, và 
 - **Realtime**: WebSocket (`ws`) gắn vào cùng HTTP server với Next.js → một cổng, một chứng chỉ HTTPS.
   Không dùng Vercel vì serverless không giữ được WebSocket lâu dài.
 
-Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Chi tiết: [docs/TECHNICAL_ARCHITECTURE.md](docs/TECHNICAL_ARCHITECTURE.md).
 
 ## Công nghệ
 
 | Lớp | Công nghệ |
 |---|---|
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
-| Overlay graphics | CSS animation, HTML5 Canvas (WebGL + Framer Motion từ Milestone 2) |
+| Overlay graphics | CSS animation, HTML5 Canvas 2D, WebGL (shader) – vòng animation dùng chung, không thư viện nặng |
 | Backend | Node.js custom server, Next.js Route Handlers, `ws` |
 | Database | PostgreSQL 16 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
 | Auth | Tự xây dựng: email + mật khẩu (scrypt), phiên DB + cookie httpOnly. Không phụ thuộc dịch vụ ngoài; có thể thay bằng Supabase Auth sau |
@@ -61,7 +63,8 @@ src/
     api/                       # REST API (auth, account, overlays, events, stats, simulator, connections)
   components/
     dashboard/                 # UI Dashboard (Shell, RealtimeProvider, ui kit…)
-    overlay/                   # Renderer overlay (Background, GiftAlerts, ChatFeed)
+    overlay/                   # Renderer dùng chung: OverlayStage, LiveBus, effects/ (15 hiệu ứng), elements/ (widget)
+    studio/                    # Overlay Studio: canvas editor, layers, properties
   lib/                         # dùng chung client/server: schema sự kiện, config overlay, protocol WS, WS client
   server/
     auth/                      # phiên, guard, validation
@@ -83,9 +86,11 @@ scripts/e2e.ts                 # kiểm thử chấp nhận end-to-end
 | Event Processor: validate, chống trùng (LRU + unique key DB), giới hạn tải, tách Demo/Real | ✅ Hoạt động |
 | Demo Provider + Event Simulator (gắn nhãn DEMO, không vào thống kê LIVE) | ✅ Hoạt động |
 | Overview: trạng thái kết nối thật, thống kê phiên (Real/Demo tách riêng), top gifters, sự kiện gần đây | ✅ Hoạt động |
-| Gaming Background: 3 hiệu ứng (Neon Grid, Gradient Pulse, Starfield canvas), FPS limit, giảm chuyển động | ✅ Cơ bản – đủ 15+ hiệu ứng ở M2 |
+| Gaming Background: 15 hiệu ứng (12 Canvas2D + 3 WebGL), tối đa 5 lớp, chỉnh tốc độ/cường độ/mật độ/màu/độ sáng/hướng/blur, chế độ hiệu suất, giới hạn FPS | ✅ Hoạt động (M2) |
+| Overlay Studio: canvas kéo-thả, resize 8 hướng, xoay, snap, layers, thuộc tính, undo/redo, phím tắt, zoom, đổi độ phân giải, tự lưu + realtime | ✅ Hoạt động (M2) |
+| Preset (8 mẫu Gaming Neon), Template cá nhân, Animation Library (10 vào + 10 lặp), Webcam Frame (5 kiểu), Text/Shape/Image/Video/Countdown/Effect | ✅ Hoạt động (M2) – ảnh/video dùng URL https, upload ở M4 |
+| Scene Manager: 7 scene mẫu, chuyển scene → overlay đang mở đổi ngay, lưu/tạo/đổi tên/xóa | ✅ Hoạt động (M2) – không tự đổi scene của chính LIVE Studio |
 | Gift Alert / Chat overlay | ✅ Cơ bản (hàng đợi FIFO, không chồng nhau) – bản đầy đủ ở M3 |
-| Overlay Studio (Canvas editor, layers, presets), Scene Manager | ⏳ Milestone 2 |
 | Gift effects/tiers/combo, Chat settings, Goals & Leaderboard | ⏳ Milestone 3 |
 | Music Player, Visualizer, Sound Effects, Media Library | ⏳ Milestone 4 |
 | TikTok LIVE adapter | ⏳ Milestone 5 – trạng thái luôn là *Disconnected*, không bao giờ giả *Connected* |
@@ -147,7 +152,7 @@ phân phối realtime đã sẵn có.
 ```bash
 npm run typecheck     # TypeScript
 npm run lint          # ESLint
-npm test              # 20 unit tests (Vitest)
+npm test              # 27 unit tests (Vitest)
 npm run build && npm run test:e2e   # end-to-end: server production + PostgreSQL + Chrome headless
 ```
 
@@ -155,7 +160,8 @@ npm run build && npm run test:e2e   # end-to-end: server production + PostgreSQL
 
 ## Kết quả kiểm thử
 
-Chạy ngày 19/12/2026 trên server production build + PostgreSQL 16 + Chrome headless:
+Chạy ngày 19/12/2026 (Milestone 2) trên server production build + PostgreSQL 16 + Chrome headless.
+TypeScript ✔ · ESLint ✔ · 27 unit tests ✔ · build ✔ · e2e **18 PASS · 0 FAIL · 3 NOT IMPLEMENTED**.
 
 | Test | Kết quả | Ghi chú |
 |---|---|---|
@@ -166,23 +172,27 @@ Chạy ngày 19/12/2026 trên server production build + PostgreSQL 16 + Chrome h
 | TEST 5 – Test Chat | PASS | Realtime; HTML trong bình luận hiển thị dạng text (chống XSS) |
 | TEST 6 – Gift Goal | NOT IMPLEMENTED | Milestone 3 |
 | TEST 7 – Music Visualizer | NOT IMPLEMENTED | Milestone 4 |
-| TEST 8 – Event Queue nhiều Gift liên tục | PASS | 6/6 alert hiển thị lần lượt, không chồng nhau; đếm đúng; thống kê LIVE thật không bị lẫn demo |
-| TEST 9 – Mất kết nối và reconnect | PASS | Kill server → overlay *reconnecting* → tự kết nối lại, nhận cấu hình bị lỡ + sự kiện mới |
-| TEST 10 – Cloud Sync thiết bị khác | PASS (phạm vi M1) | Overlay, cấu hình background, tùy chọn cá nhân. Preset/Scene/Music/Media đồng bộ khi module ra mắt |
+| TEST 8 – Event Queue nhiều Gift liên tục | PASS | 6/6 alert lần lượt, không chồng nhau; đếm đúng; thống kê LIVE thật không lẫn demo |
+| TEST 9 – Mất kết nối và reconnect | PASS | Kill server → *reconnecting* → tự kết nối lại, nhận cấu hình bị lỡ + sự kiện mới |
+| TEST 10 – Cloud Sync thiết bị khác | PASS | Overlay (layout + nền), template, scene, tùy chọn cá nhân. Music/Media khi module ra mắt |
 | TEST 11 – Deploy HTTPS + TikTok LIVE Studio | NOT IMPLEMENTED | Cần domain/hosting (M6); không thể thử LIVE Studio từ môi trường build |
-| TEST 12 – Nhiều overlay cùng chạy | PASS | 5 overlay đồng thời: ~3–5 % CPU main-thread/overlay, ~3.7 MB JS heap/overlay (headless, chưa đo cùng game/LIVE Studio) |
+| TEST 12 – Nhiều overlay cùng chạy | PASS | 5 overlay (2 lớp hiệu ứng + chat + gift + webcam frame): ~12–16 % CPU main-thread/overlay, ~5 MB JS heap/overlay (Chrome headless, WebGL phần mềm; chưa đo cùng game/LIVE Studio) |
+| M2 – 15 hiệu ứng nền | PASS | 15/15 vẽ ra pixel thật (12 Canvas2D, 3 WebGL) + combo 3 lớp, 0 lỗi console |
+| M2 – Preset & Template | PASS | Preset hiện trên overlay đang mở ~40–130 ms; lưu template → đổi preset → áp lại template khôi phục đúng |
+| M2 – Scene Manager | PASS | 7 scene mẫu; chuyển scene ~110 ms; scene đang chạy được ghi nhận; tạo scene từ overlay |
+| M2 – Overlay Studio bằng chuột thật | PASS | Text tool thêm layer → kéo → kéo góc đổi cỡ → Ctrl+Z → Delete; mỗi bước lưu DB và overlay đang mở cập nhật |
 | Bổ sung – Bảo mật API | PASS | 401 chưa đăng nhập, 403 sai Origin (CSRF), 400 input sai |
 | Bổ sung – Chống trùng event ID | PASS | Cùng ID 3 lần → 1 accepted, 2 duplicate |
 | Bổ sung – Thu hồi token | PASS | Overlay đang mở tắt ~20 ms; URL cũ trống; API public 404 |
-| Bổ sung – Demo Provider | PASS | Trạng thái Demo Mode; TikTok vẫn Disconnected, từ chối kết nối giả (409) |
+| Bổ sung – Demo Provider | PASS | Demo Mode; TikTok vẫn Disconnected, từ chối kết nối giả (409) |
 | Bổ sung – Dashboard UI | PASS | Login form, 13 mục sidebar, WebSocket Connected |
 
-## Bảo mật (đã áp dụng ở M1)
+## Bảo mật
 
 - Mật khẩu băm scrypt (N=2¹⁵); so sánh thời gian hằng; chống dò email khi đăng nhập/quên mật khẩu.
 - Phiên: token 256-bit, chỉ lưu SHA-256 trong DB, cookie `httpOnly` + `SameSite=Lax` + `Secure`/`__Host-` ở production.
 - CSRF: kiểm tra `Origin` cho mọi request thay đổi dữ liệu; WebSocket Dashboard kiểm tra Origin.
 - Token overlay: 192-bit, tra cứu bằng hash, lưu mã hóa AES-256-GCM, thu hồi ngắt socket ngay.
 - Rate limiting: đăng ký, đăng nhập (theo IP và email), reset, simulator, API public, WebSocket upgrade.
-- Validate mọi input bằng zod; giới hạn body 64 KB; WebSocket payload 4 KB; URL avatar chỉ http(s).
+- Validate mọi input bằng zod; giới hạn body 64 KB; WebSocket payload 4 KB; URL avatar/ảnh/video chỉ http(s); layout ≤ 60 layer, nền ≤ 5 lớp, template ≤ 100, scene ≤ 60.
 - Overlay render text bằng React (không `innerHTML`); Dashboard gửi `X-Frame-Options: DENY`.

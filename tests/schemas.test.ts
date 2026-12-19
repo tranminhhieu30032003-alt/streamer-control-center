@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { parseEventData, rawEventSchema } from "@/lib/events/schema";
 import {
-  kindAcceptsEvent,
   mergeOverlayConfig,
+  resolveLayout,
+  scaleLayout,
   normalizeOverlayConfig,
   overlayConfigPatchSchema,
 } from "@/lib/overlay/config";
@@ -42,25 +43,44 @@ describe("event schema", () => {
 
 describe("overlay config", () => {
   it("fills defaults and survives corrupt stored data", () => {
-    expect(normalizeOverlayConfig({}).background.effect).toBe("none");
-    expect(normalizeOverlayConfig({ background: { effect: "bogus" } }).background.effect).toBe("none");
+    expect(normalizeOverlayConfig({}).background).toEqual({ enabled: false, layers: [] });
+    const broken = normalizeOverlayConfig({ background: { layers: [{ id: "x", effect: "bogus" }] }, alerts: { durationMs: 2000 } });
+    expect(broken.background.layers).toEqual([]);
+    expect(broken.alerts.durationMs).toBe(2000);
   });
-  it("deep-merges partial patches", () => {
+  it("migrates the Milestone 1 background shape to the layer stack", () => {
+    const cfg = normalizeOverlayConfig({ background: { effect: "neon-grid", color: "#FF3CAC", secondaryColor: "#00E5FF", speed: 2, opacity: 0.5 } });
+    expect(cfg.background.enabled).toBe(true);
+    expect(cfg.background.layers[0]).toMatchObject({ effect: "neon-grid", color: "#FF3CAC", color2: "#00E5FF", speed: 2, opacity: 0.5 });
+    expect(normalizeOverlayConfig({ background: { effect: "none" } }).background.enabled).toBe(false);
+  });
+  it("merges patches: background/layout replace, alerts/performance merge", () => {
     const base = normalizeOverlayConfig({});
-    const patch = overlayConfigPatchSchema.parse({ background: { effect: "neon-grid" } });
+    const patch = overlayConfigPatchSchema.parse({
+      background: { enabled: true, layers: [{ id: "a", effect: "plasma" }] },
+      performance: { mode: "low-power" },
+    });
     const merged = mergeOverlayConfig(base, patch);
-    expect(merged.background.effect).toBe("neon-grid");
-    expect(merged.background.color).toBe(base.background.color);
+    expect(merged.background.layers[0].effect).toBe("plasma");
+    expect(merged.performance.mode).toBe("low-power");
+    expect(merged.performance.fpsLimit).toBe(base.performance.fpsLimit);
     expect(merged.alerts).toEqual(base.alerts);
   });
-  it("rejects out-of-range values", () => {
-    expect(() => overlayConfigPatchSchema.parse({ background: { speed: 99 } })).toThrow();
-    expect(() => overlayConfigPatchSchema.parse({ background: { color: "red" } })).toThrow();
+  it("rejects out-of-range values and unsafe media URLs", () => {
+    expect(() => overlayConfigPatchSchema.parse({ background: { layers: [{ id: "a", effect: "plasma", speed: 99 }] } })).toThrow();
+    expect(() => overlayConfigPatchSchema.parse({ background: { layers: [{ id: "a", effect: "plasma", color: "red" }] } })).toThrow();
+    expect(() =>
+      overlayConfigPatchSchema.parse({
+        layout: { elements: [{ id: "i", type: "image", name: "x", x: 0, y: 0, w: 10, h: 10, props: { src: "javascript:alert(1)" } }] },
+      }),
+    ).toThrow();
   });
-  it("routes events to the right overlay kinds", () => {
-    expect(kindAcceptsEvent("GIFT", "GIFT")).toBe(true);
-    expect(kindAcceptsEvent("GIFT", "CHAT")).toBe(false);
-    expect(kindAcceptsEvent("BACKGROUND", "GIFT")).toBe(false);
-    expect(kindAcceptsEvent("ALL_IN_ONE", "LIKE")).toBe(true);
+  it("builds a default layout per kind and scales layouts with the canvas", () => {
+    const cfg = resolveLayout("ALL_IN_ONE", 1080, 1920, normalizeOverlayConfig({}));
+    const types = cfg.layout.elements.map((e) => e.type).sort();
+    expect(types).toEqual(["chat", "gift-alert"]);
+    const scaled = scaleLayout(cfg.layout, 1080, 1920, 540, 960);
+    expect(scaled.elements[0].w).toBe(Math.round(cfg.layout.elements[0].w / 2));
+    expect(resolveLayout("BACKGROUND", 1080, 1920, normalizeOverlayConfig({})).background.layers[0].effect).toBe("neon-grid");
   });
 });

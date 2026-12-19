@@ -1,9 +1,11 @@
 import type { Overlay, OverlayKind } from "@/generated/prisma/client";
 import {
   KIND_SLUG,
+  initialOverlayConfig,
   normalizeOverlayConfig,
-  type OverlayConfig,
+  resolveLayout,
   type OverlayKindName,
+  type ResolvedOverlayConfig,
 } from "@/lib/overlay/config";
 import { db } from "../db";
 import { decrypt, encrypt, randomToken, sha256 } from "../crypto";
@@ -16,7 +18,8 @@ export interface OverlayDTO {
   width: number;
   height: number;
   version: number;
-  config: OverlayConfig;
+  config: ResolvedOverlayConfig;
+  activeSceneId: string | null;
   createdAt: string;
   updatedAt: string;
   /** Path of the active public URL, or null when the token was revoked. */
@@ -42,7 +45,8 @@ export function toOverlayDTO(o: OverlayWithTokens): OverlayDTO {
     width: o.width,
     height: o.height,
     version: o.version,
-    config: normalizeOverlayConfig(o.config),
+    config: resolveLayout(o.kind, o.width, o.height, normalizeOverlayConfig(o.config)),
+    activeSceneId: o.activeSceneId,
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
     urlPath: active ? overlayPath(o.kind, decrypt(active.tokenEnc)) : null,
@@ -58,18 +62,35 @@ const activeTokens = {
   select: { tokenEnc: true, createdAt: true, lastSeenAt: true },
 };
 
+/**
+ * Overlays created before Milestone 2 have no stored layout. Build the default once and persist it
+ * (without bumping the version) so element ids stay stable between reads.
+ */
+async function persistLegacyLayouts(rows: Overlay[]) {
+  for (const o of rows) {
+    const cfg = normalizeOverlayConfig(o.config);
+    if (cfg.layout) continue;
+    const resolved = resolveLayout(o.kind, o.width, o.height, cfg);
+    await db().overlay.update({ where: { id: o.id }, data: { config: resolved as object } });
+    o.config = resolved as object;
+  }
+}
+
 export async function listOverlays(userId: string): Promise<OverlayDTO[]> {
   const rows = await db().overlay.findMany({
     where: { userId },
     orderBy: { createdAt: "asc" },
     include: { tokens: activeTokens },
   });
+  await persistLegacyLayouts(rows);
   return rows.map(toOverlayDTO);
 }
 
 export async function getOverlay(userId: string, id: string): Promise<OverlayDTO | null> {
   const row = await db().overlay.findFirst({ where: { id, userId }, include: { tokens: activeTokens } });
-  return row ? toOverlayDTO(row) : null;
+  if (!row) return null;
+  await persistLegacyLayouts([row]);
+  return toOverlayDTO(row);
 }
 
 function newTokenData() {
@@ -88,7 +109,7 @@ export async function createOverlay(
       name: input.name,
       width: input.width,
       height: input.height,
-      config: normalizeOverlayConfig({}) as object,
+      config: initialOverlayConfig(input.kind, input.width, input.height) as object,
       tokens: { create: newTokenData() },
     },
     include: { tokens: activeTokens },
@@ -146,12 +167,13 @@ export async function touchToken(tokenId: string) {
 export async function publicOverlayConfig(resolved: ResolvedOverlay) {
   const o = await db().overlay.findUnique({ where: { id: resolved.overlayId } });
   if (!o) return null;
+  await persistLegacyLayouts([o]);
   return {
     overlayId: o.id,
     kind: o.kind as OverlayKindName,
     width: o.width,
     height: o.height,
     version: o.version,
-    config: normalizeOverlayConfig(o.config),
+    config: resolveLayout(o.kind, o.width, o.height, normalizeOverlayConfig(o.config)),
   };
 }

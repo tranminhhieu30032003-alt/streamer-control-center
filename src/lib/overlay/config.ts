@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { MAX_EFFECT_LAYERS, effectLayerSchema, type EffectId } from "./effects";
+import { layoutSchema, type OverlayElement, type OverlayLayout } from "./elements";
+import { buildTemplate, defaultTemplateForKind } from "./templates";
 
 export const OVERLAY_KINDS = ["MAIN", "GIFT", "CHAT", "GOAL", "MUSIC", "BACKGROUND", "ALL_IN_ONE"] as const;
 export type OverlayKindName = (typeof OVERLAY_KINDS)[number];
@@ -35,85 +38,134 @@ export const RESOLUTION_PRESETS = [
 
 export const dimensionSchema = z.number().int().min(320).max(4096);
 
-/**
- * Background effects available in Milestone 1. The full 15-effect WebGL/Canvas library
- * arrives in Milestone 2 and will extend this enum.
- */
-export const BACKGROUND_EFFECTS = ["none", "neon-grid", "gradient-pulse", "starfield"] as const;
-export type BackgroundEffect = (typeof BACKGROUND_EFFECTS)[number];
+const LEGACY_EFFECT_MAP: Record<string, EffectId | null> = {
+  none: null,
+  "neon-grid": "neon-grid",
+  "gradient-pulse": "plasma",
+  starfield: "starfield",
+};
 
-const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+/** Accepts the Milestone 1 shape ({ effect, color, ... }) and converts it to the layer stack. */
+function migrateBackground(v: unknown): unknown {
+  if (!v || typeof v !== "object" || "layers" in v) return v;
+  const old = v as { effect?: string; color?: string; secondaryColor?: string; speed?: number; opacity?: number };
+  const effect = LEGACY_EFFECT_MAP[old.effect ?? "none"] ?? null;
+  return {
+    enabled: !!effect,
+    layers: effect
+      ? [{ id: "fx_legacy", effect, color: old.color, color2: old.secondaryColor, speed: old.speed, opacity: old.opacity }]
+      : [],
+  };
+}
+
+export const backgroundSchema = z.preprocess(
+  migrateBackground,
+  z.object({
+    enabled: z.boolean().default(false),
+    layers: z.array(effectLayerSchema).max(MAX_EFFECT_LAYERS).default([]),
+  }),
+);
+export type BackgroundConfig = z.infer<typeof backgroundSchema>;
+
+export const PERFORMANCE_MODES = ["quality", "balanced", "low-power"] as const;
+export type PerformanceMode = (typeof PERFORMANCE_MODES)[number];
+
+export const performanceSchema = z.object({
+  /** quality: full resolution · balanced: DPR ≤ 1 · low-power: 30 FPS, reduced resolution and particles. */
+  mode: z.enum(PERFORMANCE_MODES).default("balanced"),
+  fpsLimit: z.number().int().min(15).max(60).default(60),
+  reducedMotion: z.boolean().default(false),
+  /** Automatically lower particle counts / resolution when frames take too long. */
+  autoReduce: z.boolean().default(true),
+});
+export type PerformanceConfig = z.infer<typeof performanceSchema>;
+
+const alertsSchema = z.object({
+  /** Show demo/simulated events on this overlay (always labelled as DEMO). */
+  showDemo: z.boolean().default(true),
+  durationMs: z.number().int().min(1000).max(30000).default(5000),
+});
 
 export const overlayConfigSchema = z.object({
-  background: z
-    .object({
-      effect: z.enum(BACKGROUND_EFFECTS).default("none"),
-      color: hexColor.default("#00E5FF"),
-      secondaryColor: hexColor.default("#A855F7"),
-      speed: z.number().min(0.1).max(3).default(1),
-      opacity: z.number().min(0).max(1).default(0.8),
-    })
-    .prefault({}),
-  alerts: z
-    .object({
-      /** Show demo/simulated events on this overlay (always labelled as DEMO). */
-      showDemo: z.boolean().default(true),
-      durationMs: z.number().int().min(1000).max(30000).default(5000),
-    })
-    .prefault({}),
-  chat: z
-    .object({
-      maxLines: z.number().int().min(1).max(30).default(8),
-    })
-    .prefault({}),
-  performance: z
-    .object({
-      reducedMotion: z.boolean().default(false),
-      fpsLimit: z.number().int().min(15).max(60).default(60),
-    })
-    .prefault({}),
+  background: backgroundSchema.prefault({}),
+  /** Undefined only for overlays created before Milestone 2 – filled by resolveLayout(). */
+  layout: layoutSchema.optional(),
+  alerts: alertsSchema.prefault({}),
+  performance: performanceSchema.prefault({}),
 });
 export type OverlayConfig = z.infer<typeof overlayConfigSchema>;
+export type ResolvedOverlayConfig = OverlayConfig & { layout: OverlayLayout };
 
-/** Partial update accepted from the dashboard (deep-merged onto the stored config). */
+/** Update accepted from the dashboard. background/layout replace, alerts/performance merge. */
 export const overlayConfigPatchSchema = z.object({
-  background: overlayConfigSchema.shape.background.unwrap().partial().optional(),
-  alerts: overlayConfigSchema.shape.alerts.unwrap().partial().optional(),
-  chat: overlayConfigSchema.shape.chat.unwrap().partial().optional(),
-  performance: overlayConfigSchema.shape.performance.unwrap().partial().optional(),
+  background: backgroundSchema.optional(),
+  layout: layoutSchema.optional(),
+  alerts: alertsSchema.partial().optional(),
+  performance: performanceSchema.partial().optional(),
 });
 export type OverlayConfigPatch = z.infer<typeof overlayConfigPatchSchema>;
 
-/** Parses stored JSON, filling defaults; invalid stored values fall back to defaults. */
+/** Parses stored JSON, filling defaults; invalid sections fall back to defaults individually. */
 export function normalizeOverlayConfig(raw: unknown): OverlayConfig {
   const parsed = overlayConfigSchema.safeParse(raw ?? {});
-  return parsed.success ? parsed.data : overlayConfigSchema.parse({});
+  if (parsed.success) return parsed.data;
+  const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const pick = <T,>(schema: z.ZodType<T>, v: unknown): T | undefined => {
+    const r = schema.safeParse(v);
+    return r.success ? r.data : undefined;
+  };
+  return overlayConfigSchema.parse({
+    background: pick(backgroundSchema, obj.background),
+    layout: pick(layoutSchema, obj.layout),
+    alerts: pick(alertsSchema, obj.alerts),
+    performance: pick(performanceSchema, obj.performance),
+  });
 }
 
 export function mergeOverlayConfig(current: OverlayConfig, patch: OverlayConfigPatch): OverlayConfig {
   return overlayConfigSchema.parse({
-    background: { ...current.background, ...patch.background },
+    background: patch.background ?? current.background,
+    layout: patch.layout ?? current.layout,
     alerts: { ...current.alerts, ...patch.alerts },
-    chat: { ...current.chat, ...patch.chat },
     performance: { ...current.performance, ...patch.performance },
   });
 }
 
-/** Which event types a renderer of the given kind is interested in. */
-export function kindAcceptsEvent(kind: OverlayKindName, type: string): boolean {
-  switch (kind) {
-    case "GIFT":
-      return type === "GIFT";
-    case "CHAT":
-      return type === "CHAT" || type === "FOLLOW" || type === "GIFT";
-    case "GOAL":
-      return ["GIFT", "LIKE", "FOLLOW", "SHARE", "GOAL"].includes(type);
-    case "MUSIC":
-      return type === "MUSIC";
-    case "BACKGROUND":
-      return false;
-    case "MAIN":
-    case "ALL_IN_ONE":
-      return true;
-  }
+/** Ensures a layout exists (overlays from Milestone 1 get the default layout for their kind). */
+export function resolveLayout(kind: OverlayKindName, width: number, height: number, config: OverlayConfig): ResolvedOverlayConfig {
+  if (config.layout) return config as ResolvedOverlayConfig;
+  const built = buildTemplate(defaultTemplateForKind(kind), width, height);
+  const hasLegacyBg = config.background.layers.length > 0;
+  return { ...config, background: hasLegacyBg ? config.background : built.background, layout: built.layout };
 }
+
+/** Config for a brand-new overlay. */
+export function initialOverlayConfig(kind: OverlayKindName, width: number, height: number): ResolvedOverlayConfig {
+  return resolveLayout(kind, width, height, normalizeOverlayConfig({}));
+}
+
+/** Scales a layout when the canvas resolution changes (positions by axis, sizes uniformly). */
+export function scaleLayout(layout: OverlayLayout, fromW: number, fromH: number, toW: number, toH: number): OverlayLayout {
+  const rx = toW / fromW;
+  const ry = toH / fromH;
+  const rs = Math.min(rx, ry);
+  return {
+    elements: layout.elements.map((e) => {
+      const cx = (e.x + e.w / 2) * rx;
+      const cy = (e.y + e.h / 2) * ry;
+      const w = Math.max(8, Math.round(e.w * rs));
+      const h = Math.max(8, Math.round(e.h * rs));
+      const props = { ...e.props } as Record<string, unknown>;
+      if (e.type === "text") props.size = Math.max(8, Math.round((e.props.size as number) * rs));
+      if (e.type === "chat") props.fontSize = Math.max(10, Math.round((e.props.fontSize as number) * rs));
+      return { ...e, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, props } as OverlayElement;
+    }),
+  };
+}
+
+/** Content snapshot stored by templates and scenes. */
+export const snapshotSchema = z.object({
+  background: backgroundSchema,
+  layout: layoutSchema,
+});
+export type OverlaySnapshot = z.infer<typeof snapshotSchema>;

@@ -1,4 +1,4 @@
-import type { OverlayConfig, OverlayKindName } from "@/lib/overlay/config";
+import type { OverlayKindName, ResolvedOverlayConfig } from "@/lib/overlay/config";
 import type { ConnectionStatusName } from "@/lib/realtime/protocol";
 
 export interface OverlayDTO {
@@ -8,7 +8,8 @@ export interface OverlayDTO {
   width: number;
   height: number;
   version: number;
-  config: OverlayConfig;
+  config: ResolvedOverlayConfig;
+  activeSceneId: string | null;
   createdAt: string;
   updatedAt: string;
   urlPath: string | null;

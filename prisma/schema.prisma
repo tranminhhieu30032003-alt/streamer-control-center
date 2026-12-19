@@ -24,6 +24,8 @@ model User {
   resetTokens    PasswordResetToken[]
   settings       UserSettings?
   overlays       Overlay[]
+  templates      Template[]
+  scenes         Scene[]
   liveSessions   LiveSession[]
   events         StreamEvent[]
   connections    ProviderConnection[]
@@ -91,9 +93,48 @@ model Overlay {
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
+  /// Scene currently applied to this overlay (Scene Manager).
+  activeSceneId String?
+  activeScene   Scene?  @relation("ActiveScene", fields: [activeSceneId], references: [id], onDelete: SetNull)
+
   tokens OverlayToken[]
 
   @@index([userId])
+}
+
+/// User-saved overlay template (layout + background + performance), created from any overlay or preset.
+model Template {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  /// Canvas size the template was authored at (used to rescale when applied).
+  width     Int
+  height    Int
+  data      Json
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Scene = named snapshot of an overlay's content. Activating it pushes it to an overlay live.
+model Scene {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  /// Built-in template this scene was created from (starting-soon, main-gaming, …) or null.
+  templateId String?
+  width      Int
+  height     Int
+  data       Json
+  sortOrder  Int       @default(0)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  activeOn Overlay[] @relation("ActiveScene")
+
+  @@index([userId, sortOrder])
 }
 
 /// Public access token embedded in the overlay URL.

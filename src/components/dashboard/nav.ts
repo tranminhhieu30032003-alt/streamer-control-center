@@ -1,3 +1,6 @@
+/** Milestones delivered so far – later modules show an "Mx" badge. */
+export const CURRENT_MILESTONE = 2;
+
 export interface NavItem {
   href: string;
   label: string;

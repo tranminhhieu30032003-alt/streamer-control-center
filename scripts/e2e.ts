@@ -12,6 +12,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { EFFECT_IDS, newEffectLayer, type EffectId } from "../src/lib/overlay/effects";
+import { OVERLAY_PRESETS } from "../src/lib/overlay/templates";
+
+const bg = (...effects: EffectId[]) => ({ background: { enabled: true, layers: effects.map((e, i) => newEffectLayer(e, `fx_e2e_${i}_${e}`)) } });
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const BASE = `http://localhost:${PORT}`;
@@ -88,6 +92,29 @@ class Session {
 async function waitFor(page: Page, fn: string, timeout = 8000) {
   await page.waitForFunction(fn, { timeout, polling: 100 });
 }
+/** Fraction of non-transparent pixels and max alpha in a screenshot region (transparent page background). */
+async function alphaStats(page: Page, clip: { x: number; y: number; width: number; height: number }) {
+  const png = await page.screenshot({ omitBackground: true, encoding: "base64", clip });
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let max = 0;
+    let lit = 0;
+    for (let i = 3; i < d.length; i += 4) {
+      max = Math.max(max, d[i]);
+      if (d[i] > 8) lit++;
+    }
+    return { max, coverage: lit / (d.length / 4) };
+  }, png);
+}
+
 async function shot(page: Page, name: string, omitBackground = false) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -167,21 +194,7 @@ async function main() {
     assert(css.overflow === "hidden" && css.scroll, "scrollbars present");
     assert(css.nav === 0, "navigation elements present");
     // Pixel check: screenshot without default white background must be fully transparent.
-    const png = await ov.screenshot({ omitBackground: true, encoding: "base64", clip: { x: 0, y: 0, width: 20, height: 20 } });
-    const alpha = await ov.evaluate(async (b64) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${b64}`;
-      await img.decode();
-      const c = document.createElement("canvas");
-      c.width = img.width;
-      c.height = img.height;
-      const ctx = c.getContext("2d")!;
-      ctx.drawImage(img, 0, 0);
-      const d = ctx.getImageData(0, 0, c.width, c.height).data;
-      let max = 0;
-      for (let i = 3; i < d.length; i += 4) max = Math.max(max, d[i]);
-      return max;
-    }, png);
+    const { max: alpha } = await alphaStats(ov, { x: 0, y: 0, width: 20, height: 20 });
     assert(alpha === 0, `pixel alpha ${alpha}`);
     return "200 không cần đăng nhập, html/body transparent, margin 0, không scrollbar, pixel alpha = 0";
   });
@@ -190,9 +203,9 @@ async function main() {
   await test("TEST 3", "Đổi background trong Dashboard → Overlay cập nhật", async () => {
     const before = await ov.$eval(".ov-root", (e) => Number((e as HTMLElement).dataset.version));
     const t0 = Date.now();
-    const r = await me.req("PATCH", `/api/overlays/${overlayId}`, { config: { background: { effect: "neon-grid", color: "#FF3CAC" } } });
+    const r = await me.req("PATCH", `/api/overlays/${overlayId}`, { config: bg("neon-grid") });
     assert(r.status === 200, `PATCH ${r.status}`);
-    await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === "neon-grid" && !!document.querySelector('.bg-grid')`);
+    await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === "neon-grid" && Number(document.querySelector('canvas[data-effect="neon-grid"]')?.dataset.frames) > 0`);
     const ms = Date.now() - t0;
     const after = await ov.$eval(".ov-root", (e) => Number((e as HTMLElement).dataset.version));
     assert(after > before, "version did not increase");
@@ -236,7 +249,7 @@ async function main() {
       w.__maxCards = 0;
       w.__seen = new Set();
       const obs = new MutationObserver(() => {
-        const cards = document.querySelectorAll(".gift-card");
+        const cards = document.querySelectorAll(".ov-gift-card");
         w.__maxCards = Math.max(w.__maxCards, cards.length);
         cards.forEach((c) => {
           const card = c as HTMLElement;
@@ -296,6 +309,169 @@ async function main() {
     return `Overlay đang mở tắt sau ${ms}ms; URL cũ trả trang trống, API public 404`;
   });
 
+  // ---------------- Milestone 2 ----------------
+  await test("FX15", "15 hiệu ứng Gaming Background render thật, không lỗi", async () => {
+    const bgo = await me.req<{ overlay: { id: string; urlPath: string } }>("POST", "/api/overlays", { kind: "BACKGROUND", name: "E2E FX", width: 1080, height: 1920 });
+    const p = await incognito.newPage();
+    const errors: string[] = [];
+    p.on("pageerror", (e) => errors.push(String(e)));
+    p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await p.setViewport({ width: 540, height: 960 });
+    await p.goto(BASE + bgo.data.overlay.urlPath, { waitUntil: "networkidle2" });
+    await waitFor(p, `document.querySelector('.ov-root')?.dataset.socket === "open"`);
+    const rows: string[] = [];
+    for (const fx of EFFECT_IDS) {
+      await me.req("PATCH", `/api/overlays/${bgo.data.overlay.id}`, { config: bg(fx) });
+      await waitFor(p, `Number(document.querySelector('canvas[data-effect="${fx}"]')?.dataset.frames) >= 31`, 10000);
+      await sleep(300);
+      const engine = await p.$eval(`canvas[data-effect="${fx}"]`, (c) => (c as HTMLCanvasElement).dataset.engine);
+      // Some effects are intermittent (lightning flashes): sample a few frames and keep the best.
+      let coverage = 0;
+      for (let i = 0; i < 8 && coverage <= 0.002; i++) {
+        if (i) await sleep(350);
+        coverage = Math.max(coverage, (await alphaStats(p, { x: 0, y: 0, width: 540, height: 960 })).coverage);
+      }
+      await shot(p, `fx-${fx}`, true);
+      assert(engine !== "none", `${fx}: no rendering context`);
+      assert(coverage > 0.002, `${fx}: canvas is empty (coverage ${coverage})`);
+      rows.push(`${fx}:${engine}`);
+          }
+    // Combo: 3 layers at once
+    await me.req("PATCH", `/api/overlays/${bgo.data.overlay.id}`, { config: bg("galaxy", "energy-particles", "lightning") });
+    await waitFor(p, `document.querySelectorAll('canvas[data-effect]').length === 3 && Number(document.querySelector('canvas[data-effect="lightning"]')?.dataset.frames) >= 31`, 10000);
+    await p.close();
+    assert(errors.length === 0, `console errors: ${errors.slice(0, 3).join(" | ")}`);
+    const gl = rows.filter((r) => r.endsWith("webgl")).length;
+    return `15/15 hiệu ứng vẽ ra pixel thật (${15 - gl} Canvas2D, ${gl} WebGL) + combo 3 lớp, 0 lỗi console`;
+  });
+
+  await test("PRESET", "Áp dụng preset & lưu/áp template → Overlay đổi ngay", async () => {
+    const effectsOf = (id: string) => OVERLAY_PRESETS.find((x) => x.id === id)!.background.map((b) => b.effect).join(",");
+    const t0 = Date.now();
+    const a = await me.req("POST", `/api/overlays/${overlayId}/apply`, { source: "preset", id: "cyber-arena" });
+    assert(a.status === 200, `apply ${a.status}`);
+    await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === ${JSON.stringify(effectsOf("cyber-arena"))}`);
+    const ms = Date.now() - t0;
+    await shot(ov, "overlay-preset-cyber-arena", true);
+    const saved = await me.req<{ template: { id: string } }>("POST", "/api/templates", { name: "E2E Template", overlayId });
+    assert(saved.status === 201, `save template ${saved.status}`);
+    await me.req("POST", `/api/overlays/${overlayId}/apply`, { source: "preset", id: "purple-galaxy" });
+    await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === ${JSON.stringify(effectsOf("purple-galaxy"))}`);
+    await me.req("POST", `/api/overlays/${overlayId}/apply`, { source: "template", id: saved.data.template.id });
+    await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === ${JSON.stringify(effectsOf("cyber-arena"))}`);
+    // Gift/Chat widgets of the preset still work on the live overlay.
+    await me.req("POST", "/api/simulator", { type: "CHAT", message: "after-preset" });
+    await waitFor(ov, `document.querySelector('[data-testid="chat-feed"]')?.textContent?.includes("after-preset")`);
+    return `Preset Cyber Arena hiện trên overlay đang mở sau ${ms}ms; lưu template → đổi preset khác → áp lại template khôi phục đúng; chat vẫn realtime`;
+  });
+
+  await test("SCENE", "Scene Manager: 7 scene mẫu, chuyển scene → Overlay đổi ngay", async () => {
+    const list = await me.req<{ scenes: { id: string; templateId: string | null; name: string }[] }>("GET", "/api/scenes");
+    const ids = list.data.scenes.map((x) => x.templateId);
+    for (const t of ["starting-soon", "main-gaming", "full-gameplay", "just-chatting", "gift-celebration", "break-time", "ending"]) assert(ids.includes(t), `missing ${t}`);
+    const byT = (t: string) => list.data.scenes.find((x) => x.templateId === t)!;
+    const t0 = Date.now();
+    await me.req("POST", `/api/scenes/${byT("starting-soon").id}/activate`, { overlayId });
+    await waitFor(ov, `!!document.querySelector('[data-testid="countdown"]')`);
+    const ms = Date.now() - t0;
+    await shot(ov, "overlay-scene-starting-soon", true);
+    await me.req("POST", `/api/scenes/${byT("just-chatting").id}/activate`, { overlayId });
+    await waitFor(ov, `!document.querySelector('[data-testid="countdown"]') && !!document.querySelector('[data-testid="chat-feed"]')`);
+    const ovs = await me.req<{ overlays: { id: string; activeSceneId: string | null }[] }>("GET", "/api/overlays");
+    assert(ovs.data.overlays.find((o) => o.id === overlayId)?.activeSceneId === byT("just-chatting").id, "active scene not recorded");
+    const created = await me.req("POST", "/api/scenes", { name: "E2E Scene", overlayId });
+    assert(created.status === 201, `create scene ${created.status}`);
+    // Back to the main gaming scene for the remaining tests.
+    await me.req("POST", `/api/scenes/${byT("main-gaming").id}/activate`, { overlayId });
+    await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === "none" && !!document.querySelector('[data-testid="chat-feed"]')`);
+    await sleep(500);
+    return `7 scene mẫu có sẵn; chuyển Starting Soon hiện trên overlay sau ${ms}ms, Just Chatting → Main Gaming đổi ngay, scene đang chạy được ghi nhận; tạo scene từ overlay OK. (Không tự đổi scene của chính TikTok LIVE Studio – chưa có API)`;
+  });
+
+  await test("STUDIO", "Overlay Studio: thêm, kéo, đổi cỡ, undo bằng chuột → lưu & Overlay cập nhật", async () => {
+    const ctx = await browser.createBrowserContext();
+    const d = await ctx.newPage();
+    const errors: string[] = [];
+    d.on("pageerror", (e) => errors.push(String(e)));
+    await d.setViewport({ width: 1440, height: 900 });
+    await d.goto(`${BASE}/login`, { waitUntil: "networkidle2" });
+    await d.type('input[name="email"]', email);
+    await d.type('input[name="password"]', password);
+    await d.click('button[type="submit"]');
+    await d.waitForFunction(`location.pathname === "/dashboard"`, { timeout: 10000 });
+    await d.goto(`${BASE}/dashboard/overlays/${overlayId}/studio`, { waitUntil: "networkidle2" });
+    await d.waitForSelector('[data-testid="studio-canvas"]', { timeout: 10000 });
+    const getEls = async () =>
+      (await me.req<{ overlay: { config: { layout: { elements: { id: string; type: string; x: number; y: number; w: number; h: number }[] } } } }>("GET", `/api/overlays/${overlayId}`)).data.overlay.config.layout.elements;
+    const waitSaved = () => d.waitForFunction(`document.querySelector('[data-testid="save-state"]')?.dataset.state === "saved"`, { timeout: 10000 });
+    const before = await getEls();
+    const box = (await (await d.$('[data-testid="studio-canvas"]'))!.boundingBox())!;
+    // 1) Text tool → click on canvas
+    await d.click('[data-tool="text"]');
+    await d.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.3);
+    await d.waitForSelector('[data-testid="selection"]');
+    await sleep(100);
+    await waitSaved();
+    const afterAdd = await getEls();
+    assert(afterAdd.length === before.length + 1, `element not added (${before.length} → ${afterAdd.length})`);
+    const added = afterAdd.find((e) => !before.some((b) => b.id === e.id))!;
+    assert(added.type === "text", `added ${added.type}`);
+    await waitFor(ov, `document.querySelector('.ov-stage')?.textContent?.includes("NEW TEXT")`);
+    // 2) Drag (Alt disables snapping for an exact check)
+    const scaleNow = (await (await d.$('[data-testid="studio-canvas"]'))!.boundingBox())!.width / 1080;
+    const hit = (await (await d.$(`[data-hit="${added.id}"]`))!.boundingBox())!;
+    const sx = hit.x + hit.width / 2;
+    const sy = hit.y + hit.height / 2;
+    await d.keyboard.down("Alt");
+    await d.mouse.move(sx, sy);
+    await d.mouse.down();
+    await d.mouse.move(sx + 30, sy + 20, { steps: 5 });
+    await d.mouse.move(sx + 60, sy + 40, { steps: 5 });
+    await d.mouse.up();
+    await d.keyboard.up("Alt");
+    await sleep(100);
+    await waitSaved();
+    const moved = (await getEls()).find((e) => e.id === added.id)!;
+    const dx = moved.x - added.x;
+    const dy = moved.y - added.y;
+    assert(Math.abs(dx - 60 / scaleNow) <= 3 && Math.abs(dy - 40 / scaleNow) <= 3, `moved by ${dx},${dy}, expected ${(60 / scaleNow).toFixed(0)},${(40 / scaleNow).toFixed(0)}`);
+    // 3) Resize via the south-east handle
+    const h = (await (await d.$('[data-handle="se"]'))!.boundingBox())!;
+    await d.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await d.mouse.down();
+    await d.mouse.move(h.x + 40, h.y + 30, { steps: 6 });
+    await d.mouse.up();
+    await sleep(100);
+    await waitSaved();
+    const resized = (await getEls()).find((e) => e.id === added.id)!;
+    assert(resized.w > moved.w + 20 && resized.h > moved.h + 20, `resize ${moved.w}x${moved.h} → ${resized.w}x${resized.h}`);
+    await shot(d, "dashboard-studio");
+    // 4) Undo (Ctrl+Z) restores the size, Delete removes the element
+    await d.mouse.click(box.x + 2, box.y + box.height - 2).catch(() => {});
+    await d.click(`[data-layer="${added.id}"]`);
+    await d.keyboard.down("Control");
+    await d.keyboard.press("z");
+    await d.keyboard.up("Control");
+    await sleep(100);
+    await waitSaved();
+    const undone = (await getEls()).find((e) => e.id === added.id)!;
+    assert(Math.abs(undone.w - moved.w) < 1 && Math.abs(undone.h - moved.h) < 1, `undo → ${undone.w}x${undone.h}`);
+    await d.keyboard.press("Delete");
+    await sleep(100);
+    await waitSaved();
+    const final = await getEls();
+    assert(!final.some((e) => e.id === added.id), "delete failed");
+    await waitFor(ov, `!document.querySelector('.ov-stage')?.textContent?.includes("NEW TEXT")`);
+    // 5) Scene Manager page renders the scenes
+    await d.goto(`${BASE}/dashboard/scenes`, { waitUntil: "networkidle2" });
+    await d.waitForFunction(`document.querySelectorAll('[data-scene]').length >= 8`, { timeout: 10000 });
+    await sleep(800);
+    await shot(d, "dashboard-scenes");
+    await ctx.close();
+    assert(errors.length === 0, `page errors: ${errors.join(" | ")}`);
+    return `Bằng chuột thật: Text tool thêm layer → kéo ${dx.toFixed(0)},${dy.toFixed(0)}px → kéo góc đổi cỡ → Ctrl+Z hoàn tác → Delete; mỗi bước tự lưu DB và overlay đang mở cập nhật realtime`;
+  });
+
   // TEST 9 – hard server outage
   await test("TEST 9", "Mất kết nối và tự reconnect", async () => {
     await stopServer();
@@ -304,7 +480,7 @@ async function main() {
     await startServer();
     const t0 = Date.now();
     // Change config immediately after restart – the overlay must pick it up even if it was missed.
-    await me.req("PATCH", `/api/overlays/${overlayId}`, { config: { background: { effect: "starfield" } } });
+    await me.req("PATCH", `/api/overlays/${overlayId}`, { config: bg("starfield") });
     await waitFor(ov, `document.querySelector('.ov-root')?.dataset.socket === "open"`, 20000);
     await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === "starfield"`, 8000);
     const ms = Date.now() - t0;
@@ -319,12 +495,17 @@ async function main() {
     const device2 = new Session();
     const login = await device2.req("POST", "/api/auth/login", { email, password });
     assert(login.status === 200, `login ${login.status}`);
-    const list = await device2.req<{ overlays: { id: string; config: { background: { effect: string } } }[] }>("GET", "/api/overlays");
+    const list = await device2.req<{ overlays: { id: string; config: { background: { layers: { effect: string }[] } } }[] }>("GET", "/api/overlays");
     const acc = await device2.req<{ prefs: { performanceMode?: boolean } }>("GET", "/api/account");
     const o = list.data.overlays.find((x) => x.id === overlayId);
-    assert(o?.config.background.effect === "starfield", "overlay config not restored");
+    const layers = o?.config.background.layers.map((l) => l.effect).join(",");
+    const scenes = await device2.req<{ scenes: { id: string; name: string }[] }>("GET", "/api/scenes");
+    const tpls = await device2.req<{ templates: { id: string; name: string }[] }>("GET", "/api/templates");
+    assert(scenes.data.scenes.some((x) => x.name === "E2E Scene"), "scenes not restored");
+    assert(tpls.data.templates.some((x) => x.name === "E2E Template"), "templates not restored");
+    assert(layers === "starfield", `overlay config not restored (${layers})`);
     assert(acc.data.prefs.performanceMode === true, "prefs not restored");
-    return "Phạm vi M1: overlay, cấu hình background, tùy chọn cá nhân được khôi phục từ PostgreSQL. Preset/Scene/Music/Media sẽ đồng bộ khi các module đó ra mắt";
+    return "Overlay (layout + background), template, scene và tùy chọn cá nhân được khôi phục từ PostgreSQL trên thiết bị thứ hai. Music/Media đồng bộ khi các module đó ra mắt";
   });
 
   await test("DEMO", "Demo Provider: trạng thái Demo Mode, không bao giờ Connected", async () => {
@@ -351,6 +532,12 @@ async function main() {
 
   // TEST 12 – several overlays at once
   await test("TEST 12", "Performance khi nhiều Overlay cùng chạy", async () => {
+    // Heavy-ish setup: 2 animated background layers on top of the Main Gaming scene widgets.
+    await me.req("PATCH", `/api/overlays/${overlayId}`, { config: bg("starfield", "energy-particles") });
+    await waitFor(ov, `document.querySelector('.ov-root')?.dataset.bg === "starfield,energy-particles"`);
+    const cfg = await me.req<{ overlay: { config: { layout: { elements: { type: string; props: { maxLines?: number } }[] }; background: { layers: { effect: string }[] } } } }>("GET", `/api/overlays/${overlayId}`);
+    const chatLines = Math.min(20, cfg.data.overlay.config.layout.elements.find((e) => e.type === "chat")?.props.maxLines ?? 8);
+    const fxNames = cfg.data.overlay.config.background.layers.map((l) => l.effect).join(" + ");
     const pages: Page[] = [];
     for (let i = 0; i < 4; i++) {
       const p = await incognito.newPage();
@@ -369,9 +556,9 @@ async function main() {
     const heap = m1.map((m) => (m.JSHeapUsedSize ?? 0) / 1024 / 1024);
     for (const p of pages) await p.close();
     const missing = got.map((t) => (t.match(/load \d+/g) ?? []).length);
-    assert(missing.every((n) => n === 8), `chat lines per overlay: ${missing.join(",")} (expected last 8 of 20)`);
+    assert(missing.every((n) => n === chatLines), `chat lines per overlay: ${missing.join(",")} (expected last ${chatLines} of 20)`);
     assert(health.realtime.overlays >= 5, `expected ≥5 overlay sockets, got ${health.realtime.overlays}`);
-    return `5 overlay (starfield + chat + gift) cùng chạy, 20 chat trong burst: CPU main-thread ~${(Math.max(...cpu) * 100).toFixed(1)}%/overlay, JS heap ${Math.max(...heap).toFixed(1)} MB/overlay (headless, chưa có game/LIVE Studio chạy song song)`;
+    return `5 overlay (scene Main Gaming: ${fxNames} + chat + gift + webcam frame) cùng chạy, 20 chat trong burst: CPU main-thread ~${(Math.max(...cpu) * 100).toFixed(1)}%/overlay, JS heap ${Math.max(...heap).toFixed(1)} MB/overlay (headless, chưa có game/LIVE Studio chạy song song)`;
   });
 
   // Dashboard UI smoke test with screenshots
@@ -397,6 +584,7 @@ async function main() {
     for (const [path, name] of [
       ["/dashboard/overlays", "dashboard-overlay-studio"],
       ["/dashboard/background", "dashboard-background"],
+      ["/dashboard/scenes", "dashboard-scenes-ui"],
       ["/dashboard/simulator", "dashboard-simulator"],
       ["/dashboard/connections", "dashboard-connections"],
     ] as const) {
