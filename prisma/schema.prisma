@@ -29,6 +29,7 @@ model User {
   liveSessions   LiveSession[]
   events         StreamEvent[]
   connections    ProviderConnection[]
+  media          Media[]
 }
 
 /// Dashboard login session. Only the SHA-256 hash of the cookie token is stored.
@@ -76,6 +77,7 @@ enum OverlayKind {
   MUSIC
   BACKGROUND
   ALL_IN_ONE
+  GAMING_FRAME
 }
 
 model Overlay {
@@ -150,6 +152,31 @@ model OverlayToken {
   lastSeenAt DateTime?
 
   @@index([overlayId])
+}
+
+// ───────────────────────────── Media ─────────────────────────────
+
+/// Uploaded artwork (JPG/PNG/WEBP, ≤ 8 MB). Bytes live in PostgreSQL so the app needs no extra
+/// storage service; the id never changes, so overlay URLs keep working and responses are cached.
+model Media {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  /// Artwork Library category (fantasy, anime, cyberpunk, …).
+  category  String   @default("fantasy")
+  favorite  Boolean  @default(false)
+  mime      String
+  size      Int
+  width     Int
+  height    Int
+  /// Per-artwork animation defaults (motion, focus) applied when the artwork is chosen.
+  settings  Json     @default("{}")
+  data      Bytes
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
 }
 
 // ───────────────────────────── Events ─────────────────────────────

@@ -11,11 +11,13 @@ import { ShaderEffect, hasShader } from "./webgl-effects";
 /** Renders one effect layer into its own canvas, driven by the shared ticker. */
 export function EffectCanvas({ layer, radius = 0 }: { layer: EffectLayer; radius?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const { displayScale, perf } = useRender();
+  const { displayScale, perf, paused } = useRender();
   const { mode, fpsLimit, reducedMotion } = perf;
   const layerRef = useRef(layer);
+  const pausedRef = useRef(paused);
   useEffect(() => {
     layerRef.current = layer;
+    pausedRef.current = paused;
   });
 
   useEffect(() => {
@@ -65,6 +67,7 @@ export function EffectCanvas({ layer, radius = 0 }: { layer: EffectLayer; radius
       (tMs, dt) => {
         const p = layerRef.current;
         if (!p.enabled) return;
+        if (pausedRef.current && frames > 0) return;
         if (reduced && frames > 2) return; // reduced motion: draw a still frame only
         frames++;
         if (frames % 30 === 1) canvas.dataset.frames = String(frames);

@@ -14,7 +14,7 @@ export const GET = route(async (req: NextRequest) => {
   const templates = await db().template.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: "desc" },
-    select: { id: true, name: true, width: true, height: true, createdAt: true },
+    select: { id: true, name: true, width: true, height: true, createdAt: true, data: true },
   });
   return json({
     presets: OVERLAY_PRESETS.map((p) => ({
@@ -24,7 +24,8 @@ export const GET = route(async (req: NextRequest) => {
       accent: p.accent,
       effects: p.background.map((b) => EFFECTS[b.effect].label),
     })),
-    templates,
+    // hasFrame: saved from a Gaming Frame overlay (listed as a personal frame preset)
+    templates: templates.map(({ data, ...t }) => ({ ...t, hasFrame: !!(data && typeof data === "object" && "frame" in data && data.frame) })),
   });
 });
 

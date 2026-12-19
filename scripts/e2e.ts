@@ -11,9 +11,11 @@ import "dotenv/config";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { EFFECT_IDS, newEffectLayer, type EffectId } from "../src/lib/overlay/effects";
 import { OVERLAY_PRESETS } from "../src/lib/overlay/templates";
+import type { FrameConfig } from "../src/lib/overlay/frame";
 
 const bg = (...effects: EffectId[]) => ({ background: { enabled: true, layers: effects.map((e, i) => newEffectLayer(e, `fx_e2e_${i}_${e}`)) } });
 
@@ -39,6 +41,42 @@ function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Minimal valid RGB PNG (gradient) – used to test real uploads. */
+function makePng(w: number, h: number): Buffer {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const o = y * (w * 3 + 1) + 1 + x * 3;
+      raw[o] = (x * 255) / w;
+      raw[o + 1] = 40;
+      raw[o + 2] = (y * 255) / h;
+    }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 
 // ── server lifecycle ──
 let server: ChildProcess | null = null;
@@ -126,7 +164,8 @@ async function main() {
   const browser: Browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"],
+    // fake media: Chrome's test microphone (a real audio stream) with permission auto-granted (Audio Reaction test)
+    args: ["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
   });
 
   const email = `e2e_${Date.now()}@example.com`;
@@ -561,6 +600,234 @@ async function main() {
     return `5 overlay (scene Main Gaming: ${fxNames} + chat + gift + webcam frame) cùng chạy, 20 chat trong burst: CPU main-thread ~${(Math.max(...cpu) * 100).toFixed(1)}%/overlay, JS heap ${Math.max(...heap).toFixed(1)} MB/overlay (headless, chưa có game/LIVE Studio chạy song song)`;
   });
 
+  // ───────────────────────── Gaming Animated Frame (14 acceptance tests) ─────────────────────────
+  {
+    const created = await me.req<{ overlay: { id: string; urlPath: string; config: { frame: { game: { x: number; y: number; w: number; h: number } } } } }>("POST", "/api/overlays", {
+      kind: "GAMING_FRAME",
+      name: "E2E Gaming Frame",
+      width: 1080,
+      height: 1920,
+    });
+    assert(created.status === 201, `create frame overlay ${created.status}`);
+    const fId = created.data.overlay.id;
+    const fPath = created.data.overlay.urlPath;
+    const game = created.data.overlay.config.frame.game;
+    const getFrame = async () => (await me.req<{ overlay: { config: { frame: FrameConfig } } }>("GET", `/api/overlays/${fId}`)).data.overlay.config.frame;
+    const patchFrame = async (fn: (f: FrameConfig) => FrameConfig) => {
+      const r = await me.req("PATCH", `/api/overlays/${fId}`, { config: { frame: fn(await getFrame()) } });
+      assert(r.status === 200, `PATCH frame ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+    };
+    const fctx = await browser.createBrowserContext();
+    const fp = await fctx.newPage();
+    const ferrors: string[] = [];
+    fp.on("pageerror", (e) => ferrors.push(String(e)));
+    fp.on("console", (m) => m.type() === "error" && ferrors.push(m.text()));
+    await fp.setViewport({ width: 1080, height: 1920 });
+    await fp.goto(BASE + fPath, { waitUntil: "networkidle2" });
+    await waitFor(fp, `document.querySelector('.ov-root')?.dataset.socket === "open" && !!document.querySelector('[data-frame]')`, 10000);
+    await fp.evaluate(() => ((window as unknown as { __e2eMarker: number }).__e2eMarker = 42));
+    await sleep(1500);
+    const topRect = { x: 0, y: 0, width: 1080, height: game.y };
+    const gameRect = { x: game.x, y: game.y, width: game.w, height: game.h };
+    const botRect = { x: 0, y: game.y + game.h, width: 1080, height: 1920 - game.y - game.h };
+
+    await test("GF1", "Frame: tỉ lệ 9:16 (1080×1920)", async () => {
+      const r = await fp.$eval(".ov-stage", (e) => {
+        const b = e.getBoundingClientRect();
+        return { w: b.width, h: b.height, x: b.x, y: b.y };
+      });
+      assert(r.w === 1080 && r.h === 1920, `stage ${r.w}×${r.h}`);
+      return `Stage ${r.w}×${r.h} (tỉ lệ ${(r.w / r.h).toFixed(4)} = 9/16)`;
+    });
+    await test("GF2", "Frame: artwork phía trên hiển thị", async () => {
+      await waitFor(fp, `[...document.querySelectorAll('[data-frame] .gf-layer img')].every((i) => i.complete && i.naturalWidth > 0)`);
+      const s = await alphaStats(fp, topRect);
+      assert(s.coverage > 0.98, `coverage ${s.coverage}`);
+      return `Phủ ${(s.coverage * 100).toFixed(1)}% vùng trên (${topRect.height}px), artwork ${await fp.$eval("[data-frame]", (e) => (e as HTMLElement).dataset.frameArtwork)}`;
+    });
+    await test("GF3", "Frame: artwork phía dưới hiển thị", async () => {
+      const s = await alphaStats(fp, botRect);
+      assert(s.coverage > 0.98, `coverage ${s.coverage}`);
+      return `Phủ ${(s.coverage * 100).toFixed(1)}% vùng dưới (${botRect.height}px)`;
+    });
+    await test("GF4", "Frame: vùng gameplay ở giữa trong suốt tuyệt đối", async () => {
+      const s = await alphaStats(fp, gameRect);
+      assert(s.max === 0, `max alpha ${s.max}, coverage ${s.coverage}`);
+      return `Vùng ${game.w}×${game.h} tại y=${game.y}: alpha lớn nhất = 0 (mọi pixel trong suốt)`;
+    });
+    await test("GF5", "Frame: hiệu ứng không che gameplay (kể cả khi có quà Legendary)", async () => {
+      await patchFrame((f) => ({ ...f, top: { ...f.top, magic: ["rays", "aura", "lightning"] }, bottom: { ...f.bottom, magic: ["waves", "fire", "ring"], lightSweep: true }, particles: { ...f.particles, count: 300 } }));
+      await waitFor(fp, `document.querySelectorAll('[data-magic]').length >= 6`);
+      await me.req("POST", "/api/simulator", { type: "GIFT", giftName: "Galaxy" });
+      await me.req("POST", "/api/simulator", { type: "GIFT", giftName: "Rose" });
+      await waitFor(fp, `!!document.querySelector('[data-reaction="legendary"]') && !!document.querySelector('.gf-rose')`);
+      let max = 0;
+      for (let i = 0; i < 4; i++) {
+        max = Math.max(max, (await alphaStats(fp, gameRect)).max);
+        await sleep(300);
+      }
+      assert(max === 0, `gameplay pixels painted (alpha ${max})`);
+      return "6 hiệu ứng phép + 300 hạt + Legendary + Rose cùng lúc: vùng gameplay vẫn alpha = 0 (4 lần chụp)";
+    });
+    await test("GF6", "Frame: không scrollbar, không margin/padding", async () => {
+      const c = await fp.evaluate(() => ({
+        sh: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth,
+        ov: getComputedStyle(document.body).overflow,
+        m: getComputedStyle(document.body).margin,
+        p: getComputedStyle(document.body).padding,
+        bg: getComputedStyle(document.body).backgroundColor,
+      }));
+      assert(c.sh && c.ov === "hidden" && c.m === "0px" && c.p === "0px", JSON.stringify(c));
+      assert(c.bg === "rgba(0, 0, 0, 0)", `body bg ${c.bg}`);
+      return "overflow hidden, margin 0, padding 0, nền body trong suốt";
+    });
+    await test("GF7", "Frame: không có viền đen / letterbox", async () => {
+      const r = await fp.$eval(".ov-stage", (e) => e.getBoundingClientRect().toJSON());
+      assert(r.x === 0 && r.y === 0 && r.width === 1080 && r.height === 1920, `stage ${JSON.stringify(r)}`);
+      const corners = await Promise.all([
+        alphaStats(fp, { x: 0, y: 0, width: 8, height: 8 }),
+        alphaStats(fp, { x: 1072, y: 1912, width: 8, height: 8 }),
+      ]);
+      assert(corners.every((c) => c.coverage === 1), "corners not covered by artwork");
+      const img = await fp.$eval('[data-frame] .gf-layer img', (i) => getComputedStyle(i).objectFit);
+      assert(img === "cover", `object-fit ${img}`);
+      return "Stage khớp đúng 0,0–1080×1920, góc phủ artwork, ảnh object-fit: cover (không méo, không dải đen)";
+    });
+    await test("GF8", "Frame: animation chạy (artwork, hạt, phép)", async () => {
+      const f0 = await fp.$$eval("canvas[data-frame-particles]", (cs) => cs.map((c) => Number((c as HTMLElement).dataset.frames ?? 0)));
+      const anims = await fp.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
+      await sleep(1500);
+      const f1 = await fp.$$eval("canvas[data-frame-particles]", (cs) => cs.map((c) => Number((c as HTMLElement).dataset.frames ?? 0)));
+      const moving = await fp.$eval("[data-frame] .gf-layer", (e) => getComputedStyle(e).animationName);
+      assert(f1.length === 2 && f1.every((v, i) => v > f0[i]), `particle frames ${f0} → ${f1}`);
+      assert(anims > 3 && moving !== "none", `animations ${anims} / ${moving}`);
+      return `${anims} CSS animation đang chạy (artwork: ${moving}), 2 lớp hạt vẽ liên tục (${f0.join("/")} → ${f1.join("/")} khung)`;
+    });
+    await test("GF9", "Frame: đổi artwork (có sẵn + ảnh tải lên) không đổi URL, cập nhật realtime", async () => {
+      const url0 = fp.url();
+      await patchFrame((f) => ({ ...f, artwork: { kind: "builtin", id: "ice-kingdom" } }));
+      await waitFor(fp, `document.querySelector('[data-frame]')?.dataset.frameArtwork === "builtin:ice-kingdom"`);
+      // upload a real PNG through the media API, then use it
+      const fd = new FormData();
+      fd.append("file", new Blob([new Uint8Array(makePng(90, 160))], { type: "image/png" }), "e2e-art.png");
+      fd.append("category", "galaxy");
+      const up = await fetch(`${BASE}/api/media`, { method: "POST", headers: { Origin: BASE, Cookie: me.cookie }, body: fd });
+      const upBody = (await up.json()) as { media: { id: string; width: number; height: number } };
+      assert(up.status === 201 && upBody.media.width === 90 && upBody.media.height === 160, `upload ${up.status} ${JSON.stringify(upBody)}`);
+      const bad = await fetch(`${BASE}/api/media`, { method: "POST", headers: { Origin: BASE, Cookie: me.cookie }, body: (() => { const b = new FormData(); b.append("file", new Blob(["<svg onload=alert(1)>"], { type: "image/png" }), "x.png"); return b; })() });
+      assert(bad.status === 400, `fake image accepted (${bad.status})`);
+      await patchFrame((f) => ({ ...f, artwork: { kind: "media", id: upBody.media.id } }));
+      await waitFor(fp, `(() => { const i = document.querySelector('[data-frame] .gf-layer img'); return i && i.src.includes("/media/") && i.complete && i.naturalWidth === 90; })()`);
+      const marker = await fp.evaluate(() => (window as unknown as { __e2eMarker?: number }).__e2eMarker);
+      assert(fp.url() === url0 && marker === 42, "page URL changed or reloaded");
+      const other = await new Session().req("GET", `/api/media/${upBody.media.id}`);
+      assert(other.status === 401, `media readable without login (${other.status})`);
+      return "Built-in → Ice Kingdom → ảnh PNG tải lên (qua link token): URL giữ nguyên, không reload; file giả bị từ chối; ảnh không xem được khi chưa đăng nhập";
+    });
+    await test("GF10", "Frame: phản ứng quà trong Demo Mode (tự tắt sau vài giây)", async () => {
+      await waitFor(fp, `document.querySelector('[data-frame]')?.dataset.giftReaction === "none"`, 10000);
+      await me.req("POST", "/api/simulator", { type: "GIFT", giftName: "Rose" });
+      await waitFor(fp, `document.querySelector('[data-frame]')?.dataset.giftReaction === "rose" && document.querySelectorAll('.gf-rose').length > 5 && !!document.querySelector('.gf-demo-tag')`);
+      await me.req("POST", "/api/simulator", { type: "GIFT", giftName: "Diamond" });
+      await waitFor(fp, `!!document.querySelector('[data-reaction="special"]')`);
+      await me.req("POST", "/api/simulator", { type: "GIFT", giftName: "Legendary" });
+      await waitFor(fp, `!!document.querySelector('[data-reaction="legendary"]')`);
+      const sound = await fp.$eval("[data-frame]", (e) => (e as HTMLElement).dataset.reactionSound);
+      await waitFor(fp, `document.querySelector('[data-frame]')?.dataset.giftReaction === "none"`, 8000);
+      // DEMO hidden → no reaction
+      await me.req("PATCH", `/api/overlays/${fId}`, { config: { alerts: { showDemo: false } } });
+      await sleep(800);
+      await me.req("POST", "/api/simulator", { type: "GIFT", giftName: "Galaxy" });
+      await sleep(1200);
+      const none = await fp.$eval("[data-frame]", (e) => (e as HTMLElement).dataset.giftReaction);
+      await me.req("PATCH", `/api/overlays/${fId}`, { config: { alerts: { showDemo: true } } });
+      assert(none === "none", `reacted to demo gift while DEMO hidden (${none})`);
+      return `Rose → hoa hồng bay (nhãn DEMO), Diamond → special, Legendary → ánh sáng toàn khung, âm thanh: ${sound}; tự tắt; tắt DEMO thì không phản ứng`;
+    });
+    await test("GF11", "Frame: audio reaction khi có quyền âm thanh", async () => {
+      await patchFrame((f) => ({ ...f, audio: { ...f.audio, enabled: true }, bottom: { ...f.bottom, visualizer: true } }));
+      await waitFor(fp, `document.querySelector('[data-frame]')?.dataset.audio === "active"`, 10000);
+      await waitFor(fp, `document.querySelector('[data-frame-visualizer]')?.dataset.active === "1"`, 8000);
+      // the level must come from the real signal (Chrome's fake microphone beeps periodically)
+      await waitFor(fp, `Number(getComputedStyle(document.querySelector('[data-frame]')).getPropertyValue('--gf-audio')) > 0.01`, 8000);
+      const lvl = await fp.$eval("[data-frame]", (e) => getComputedStyle(e).getPropertyValue("--gf-audio"));
+      await patchFrame((f) => ({ ...f, audio: { ...f.audio, enabled: false } }));
+      await waitFor(fp, `document.querySelector('[data-frame]')?.dataset.audio === "off" && !document.querySelector('[data-frame-visualizer]')`);
+      return `Micro (thiết bị giả lập của Chrome, đã cấp quyền) → trạng thái active, visualizer vẽ từ tín hiệu thật, mức âm đo được ${Number(lvl).toFixed(2)} (> 0); tắt thì visualizer biến mất`;
+    });
+    await test("GF12", "Frame: hoạt động qua HTTPS (không phụ thuộc localhost)", async () => {
+      const html = await (await fetch(BASE + fPath)).text();
+      assert(!/localhost|127\.0\.0\.1/.test(html.replace(new RegExp(BASE, "g"), "")), "hard-coded localhost in overlay HTML");
+      const srcs = await fp.$$eval("img", (is) => is.map((i) => i.getAttribute("src") ?? ""));
+      assert(srcs.every((s) => s.startsWith("/") || s.startsWith("data:")), `absolute asset URLs: ${srcs.filter((s) => !s.startsWith("/") && !s.startsWith("data:")).join(",")}`);
+      return "Mọi tài nguyên dùng đường dẫn tương đối / data URI, không có localhost → chạy được trên domain HTTPS (Railway). Kiểm tra trực tiếp trên domain Railway cần làm sau khi deploy";
+    });
+    record("GF13", "Frame: thêm vào TikTok LIVE Studio", "NOT IMPLEMENTED", "Không thể chạy TikTok LIVE Studio trong môi trường kiểm thử – cần bạn thử theo hướng dẫn (nguồn Liên kết đã chứng minh hỗ trợ trong suốt ở lần trước)");
+    await test("GF14", "Frame: hiệu suất ổn định + chế độ máy yếu", async () => {
+      await patchFrame((f) => ({ ...f, particles: { ...f.particles, count: 120 }, top: { ...f.top, magic: ["rays", "aura"] }, bottom: { ...f.bottom, magic: ["ring"] } }));
+      await sleep(1500);
+      const m0 = await fp.metrics();
+      await sleep(5000);
+      const m1 = await fp.metrics();
+      const cpu = ((m1.TaskDuration ?? 0) - (m0.TaskDuration ?? 0)) / 5;
+      const heap = (m1.JSHeapUsedSize ?? 0) / 1024 / 1024;
+      const countOf = () => fp.$$eval("canvas[data-frame-particles]", (cs) => cs.reduce((s, c) => s + Number((c as HTMLElement).dataset.count ?? 0), 0));
+      const nQuality = await countOf();
+      await me.req("PATCH", `/api/overlays/${fId}`, { config: { performance: { mode: "low-power" } } });
+      await sleep(2500);
+      const nLow = await countOf();
+      await me.req("PATCH", `/api/overlays/${fId}`, { config: { performance: { mode: "balanced" } } });
+      assert(cpu < 0.6, `CPU ${cpu}`);
+      assert(nLow < nQuality, `low-power particles ${nLow} !< ${nQuality}`);
+      assert(ferrors.length === 0, `console errors: ${ferrors.slice(0, 3).join(" | ")}`);
+      return `CPU main-thread ~${(cpu * 100).toFixed(1)}%, heap ${heap.toFixed(1)} MB (1080×1920, 3 phép + 120 hạt); máy yếu: ${nQuality} → ${nLow} hạt @30FPS; 0 lỗi console`;
+    });
+    await shot(fp, "overlay-gaming-frame", true);
+
+    await test("GF-DASH", "Dashboard Gaming Animated Frame: preset, kéo khung game → Overlay cập nhật realtime", async () => {
+      const ctx = await browser.createBrowserContext();
+      const d = await ctx.newPage();
+      const errs: string[] = [];
+      d.on("pageerror", (e) => errs.push(String(e)));
+      await d.setViewport({ width: 1500, height: 1000 });
+      await d.goto(`${BASE}/login`, { waitUntil: "networkidle2" });
+      await d.type('input[name="email"]', email);
+      await d.type('input[name="password"]', password);
+      await d.click('button[type="submit"]');
+      await d.waitForFunction(`location.pathname === "/dashboard"`, { timeout: 10000 });
+      await d.goto(`${BASE}/dashboard/gaming-frame?id=${fId}`, { waitUntil: "networkidle2" });
+      await d.waitForSelector('[data-testid="frame-preset-fire-dragon"]', { timeout: 10000 });
+      await d.click('[data-testid="frame-preset-fire-dragon"]');
+      await waitFor(fp, `document.querySelector('[data-frame]')?.dataset.framePreset === "fire-dragon"`, 10000);
+      await shot(d, "dashboard-gaming-frame");
+      // drag the gameplay window down by 40 canvas px
+      const before = (await getFrame()).game;
+      const rect = (await (await d.$('[data-testid="game-rect"]'))!.boundingBox())!;
+      const scale = rect.width / before.w;
+      await d.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      await d.mouse.down();
+      await d.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2 + 20 * scale, { steps: 4 });
+      await d.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2 + 40 * scale, { steps: 4 });
+      await d.mouse.up();
+      await d.waitForFunction(`document.querySelector('[data-testid="frame-save-state"]')?.textContent?.includes("Đã lưu")`, { timeout: 10000 });
+      await sleep(400);
+      const after = (await getFrame()).game;
+      assert(Math.abs(after.y - (before.y + 40)) <= 2, `game y ${before.y} → ${after.y}`);
+      await waitFor(fp, `(() => { const b = document.querySelector('[data-frame-border]'); return b && Math.abs(parseFloat(b.style.top) - (${after.y} - parseFloat(b.style.borderWidth))) < 1; })()`);
+      for (const t of ["top", "bottom", "game", "animation", "particle", "gift", "audio", "export"]) {
+        await d.click(`[data-testid="tab-${t}"]`);
+        await sleep(150);
+      }
+      await d.click('[data-testid="tab-library"]');
+      // restore position for later tests
+      await patchFrame((f) => ({ ...f, game: before }));
+      assert(errs.length === 0, errs.join(" | "));
+      await ctx.close();
+      return `Bấm preset FIRE DRAGON → overlay đổi ngay; kéo khung game xuống 40px (y ${before.y} → ${after.y}) → lưu & overlay cập nhật; 9 tab mở không lỗi`;
+    });
+    await fctx.close();
+  }
+
   // Dashboard UI smoke test with screenshots
   await test("UI", "Dashboard: đăng nhập bằng form, sidebar, trạng thái realtime", async () => {
     const ctx = await browser.createBrowserContext();
@@ -576,7 +843,7 @@ async function main() {
     await d.waitForFunction(`document.body.innerText.includes("Connected") && document.body.innerText.includes("Event Connections")`, { timeout: 10000 });
     const navCount = await d.$$eval("aside nav a", (a) => a.length);
     const text = await d.evaluate(() => document.body.innerText);
-    assert(navCount === 13, `sidebar items ${navCount}`);
+    assert(navCount === 14, `sidebar items ${navCount}`);
     const tiktokCard = text.match(/TikTok LIVE[\s\S]{0,80}/i)?.[0] ?? "";
     assert(/Disconnected/i.test(tiktokCard) && !/\bConnected\b/.test(tiktokCard.replace(/Disconnected/gi, "")), `TikTok card: ${tiktokCard}`);
     await sleep(800);
@@ -593,7 +860,7 @@ async function main() {
       await shot(d, name);
     }
     await ctx.close();
-    return "Form login hoạt động, 13 mục sidebar, WebSocket Connected, TikTok LIVE hiển thị Disconnected (không giả Connected)";
+    return "Form login hoạt động, 14 mục sidebar, WebSocket Connected, TikTok LIVE hiển thị Disconnected (không giả Connected)";
   });
 
   await browser.close();

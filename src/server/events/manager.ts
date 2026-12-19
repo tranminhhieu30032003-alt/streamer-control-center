@@ -55,7 +55,20 @@ export class ProviderManager {
     this.running.clear();
   }
 
-  private async saveStatus(userId: string, provider: string, status: ConnectionStatusName, error?: string) {
+  /** Status writes are queued per user+provider so a late CONNECTING can never overwrite DEMO/CONNECTED. */
+  private statusQueue = new Map<string, Promise<void>>();
+
+  private saveStatus(userId: string, provider: string, status: ConnectionStatusName, error?: string): Promise<void> {
+    const key = this.key(userId, provider);
+    const next = (this.statusQueue.get(key) ?? Promise.resolve()).then(() => this.writeStatus(userId, provider, status, error));
+    this.statusQueue.set(key, next);
+    void next.then(() => {
+      if (this.statusQueue.get(key) === next) this.statusQueue.delete(key);
+    });
+    return next;
+  }
+
+  private async writeStatus(userId: string, provider: string, status: ConnectionStatusName, error?: string) {
     try {
       const row = await db().providerConnection.update({
         where: { userId_provider: { userId, provider } },

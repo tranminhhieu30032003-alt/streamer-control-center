@@ -85,9 +85,9 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="flex items-center gap-3 text-sm text-text"
+      className="flex items-center gap-3 text-left text-sm text-text"
     >
-      <span className={cx("relative h-5 w-9 rounded-full transition", checked ? "bg-cyan/80" : "bg-line")}>
+      <span className={cx("relative h-5 w-9 shrink-0 rounded-full transition", checked ? "bg-cyan/80" : "bg-line")}>
         <span className={cx("absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all", checked ? "left-4.5" : "left-0.5")} />
       </span>
       {label}

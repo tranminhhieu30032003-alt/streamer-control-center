@@ -25,7 +25,7 @@ với mã 400 (dữ liệu sai), 401 (chưa đăng nhập), 403 (sai Origin), 40
 | GET | `/api/overlays` | Danh sách overlay + `baseUrl` |
 | POST | `/api/overlays` | `{kind, name, width, height}` → overlay + URL (layout mặc định theo loại) |
 | GET | `/api/overlays/:id` | Một overlay (config đầy đủ) |
-| PATCH | `/api/overlays/:id` | `{name?, width?, height?, config?}`. `config.background`/`config.layout` thay thế toàn bộ, `alerts`/`performance` cập nhật từng phần. Đổi kích thước mà không gửi layout → layout tự co giãn. Đẩy realtime tới overlay đang mở |
+| PATCH | `/api/overlays/:id` | `{name?, width?, height?, config?}`. `config.background`/`config.layout`/`config.frame` thay thế toàn bộ (`frame: null` = gỡ khung), `alerts`/`performance` cập nhật từng phần. Đổi kích thước mà không gửi layout → layout tự co giãn. Đẩy realtime tới overlay đang mở |
 | DELETE | `/api/overlays/:id` | Xóa overlay |
 | POST/DELETE | `/api/overlays/:id/token` | Tạo URL mới (thu hồi URL cũ) / thu hồi URL |
 | POST | `/api/overlays/:id/command` | `{type: "clear-queue" \| "reload"}` |
@@ -45,6 +45,18 @@ với mã 400 (dữ liệu sai), 401 (chưa đăng nhập), 403 (sai Origin), 40
 | POST | `/api/scenes/:id/activate` | `{overlayId}` → chuyển overlay sang scene (overlay đang mở đổi ngay) |
 | POST | `/api/scenes/:id/capture` | `{overlayId}` → lưu nội dung hiện tại của overlay vào scene |
 
+## Artwork Library / Media (Gaming Frame)
+
+| Method | Đường dẫn | Mô tả |
+|---|---|---|
+| GET | `/api/media` | Danh sách ảnh (không kèm dữ liệu ảnh) + giới hạn |
+| POST | `/api/media` | multipart: `file` (JPG/PNG/WEBP, kiểm tra theo nội dung, ≤ 8 MB), `name?`, `category?` |
+| GET | `/api/media/:id` | Ảnh (chỉ chủ tài khoản) |
+| PATCH | `/api/media/:id` | `{name?, category?, favorite?, settings?}` |
+| DELETE | `/api/media/:id` | Xoá ảnh |
+
+Template `GET /api/templates` trả thêm `hasFrame` cho từng template (preset khung cá nhân). Áp template giữ nguyên vị trí khung game của overlay đích.
+
 ## Sự kiện & Live
 
 | Method | Đường dẫn | Mô tả |
@@ -61,6 +73,7 @@ với mã 400 (dữ liệu sai), 401 (chưa đăng nhập), 403 (sai Origin), 40
 |---|---|---|
 | GET | `/overlay/<loại>/<token>` | Trang overlay (nền trong suốt) |
 | GET | `/api/public/overlay/:token` | Cấu hình overlay cho renderer (404 nếu token sai/đã thu hồi) |
+| GET | `/api/public/overlay/:token/media/:id` | Ảnh artwork/logo cho overlay – chỉ ảnh của cùng tài khoản; token thu hồi → 404 |
 | GET | `/healthz` | Health check |
 
 ## WebSocket `/ws`

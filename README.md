@@ -89,6 +89,7 @@ scripts/e2e.ts                 # kiểm thử chấp nhận end-to-end
 | Gaming Background: 15 hiệu ứng (12 Canvas2D + 3 WebGL), tối đa 5 lớp, chỉnh tốc độ/cường độ/mật độ/màu/độ sáng/hướng/blur, chế độ hiệu suất, giới hạn FPS | ✅ Hoạt động (M2) |
 | Overlay Studio: canvas kéo-thả, resize 8 hướng, xoay, snap, layers, thuộc tính, undo/redo, phím tắt, zoom, đổi độ phân giải, tự lưu + realtime | ✅ Hoạt động (M2) |
 | Preset (8 mẫu Gaming Neon), Template cá nhân, Animation Library (10 vào + 10 lặp), Webcam Frame (5 kiểu), Text/Shape/Image/Video/Countdown/Effect | ✅ Hoạt động (M2) – ảnh/video dùng URL https, upload ở M4 |
+| Gaming Animated Frame: khung dọc 1080×1920, artwork động trên/dưới, vùng gameplay trong suốt tuyệt đối, 8 preset, Artwork Library (upload JPG/PNG/WEBP), hạt, hiệu ứng phép, phản ứng quà, audio reaction | ✅ Hoạt động – Dashboard › Gaming Animated Frame |
 | Scene Manager: 7 scene mẫu, chuyển scene → overlay đang mở đổi ngay, lưu/tạo/đổi tên/xóa | ✅ Hoạt động (M2) – không tự đổi scene của chính LIVE Studio |
 | Gift Alert / Chat overlay | ✅ Cơ bản (hàng đợi FIFO, không chồng nhau) – bản đầy đủ ở M3 |
 | Gift effects/tiers/combo, Chat settings, Goals & Leaderboard | ⏳ Milestone 3 |
@@ -136,6 +137,10 @@ Health check: `GET /healthz`.
 3. Dán URL, đặt đúng kích thước overlay. Nền trong suốt, tự kết nối lại khi mất mạng.
 4. Lộ URL? Bấm **Tạo URL mới (thu hồi URL cũ)** – overlay cũ tắt ngay lập tức.
 
+**Gaming Animated Frame:** đặt nguồn Link của khung ở **trên cùng**, phủ toàn màn hình dọc; nguồn game ở
+dưới, căn vào khung game (bật “khung hướng dẫn” ở tab Gameplay Area để căn, căn xong thì tắt); webcam/widget
+đặt trong vùng artwork trên/dưới.
+
 Gameplay/webcam được thêm trực tiếp trong TikTok LIVE Studio. Ứng dụng không tự chuyển Scene trong
 LIVE Studio (chưa có API cho việc này).
 
@@ -152,7 +157,7 @@ phân phối realtime đã sẵn có.
 ```bash
 npm run typecheck     # TypeScript
 npm run lint          # ESLint
-npm test              # 27 unit tests (Vitest)
+npm test              # 40 unit tests (Vitest)
 npm run build && npm run test:e2e   # end-to-end: server production + PostgreSQL + Chrome headless
 ```
 
@@ -185,7 +190,29 @@ TypeScript ✔ · ESLint ✔ · 27 unit tests ✔ · build ✔ · e2e **18 PASS 
 | Bổ sung – Chống trùng event ID | PASS | Cùng ID 3 lần → 1 accepted, 2 duplicate |
 | Bổ sung – Thu hồi token | PASS | Overlay đang mở tắt ~20 ms; URL cũ trống; API public 404 |
 | Bổ sung – Demo Provider | PASS | Demo Mode; TikTok vẫn Disconnected, từ chối kết nối giả (409) |
-| Bổ sung – Dashboard UI | PASS | Login form, 13 mục sidebar, WebSocket Connected |
+| Bổ sung – Dashboard UI | PASS | Login form, 14 mục sidebar, WebSocket Connected |
+
+### Gaming Animated Frame (19/12/2026)
+
+TypeScript ✔ · ESLint ✔ · 40 unit tests ✔ · build ✔ · e2e toàn bộ **33 PASS · 0 FAIL · 4 NOT IMPLEMENTED**.
+
+| Test | Kết quả | Ghi chú |
+|---|---|---|
+| GF1 Tỉ lệ 9:16 | PASS | Stage 1080×1920 |
+| GF2 Artwork phía trên | PASS | Phủ 100% vùng trên |
+| GF3 Artwork phía dưới | PASS | Phủ 100% vùng dưới |
+| GF4 Vùng giữa trong suốt | PASS | Alpha lớn nhất = 0 trong toàn bộ khung game |
+| GF5 Không che gameplay | PASS | 6 hiệu ứng phép + 300 hạt + Legendary + Rose cùng lúc: vùng game vẫn alpha = 0 |
+| GF6 Không scrollbar | PASS | overflow hidden, margin/padding 0 |
+| GF7 Không viền đen | PASS | Stage khớp 0,0–1080×1920; ảnh object-fit cover |
+| GF8 Animation chạy | PASS | ~30 CSS animation + 2 lớp hạt vẽ liên tục |
+| GF9 Đổi artwork không đổi URL | PASS | Built-in và ảnh PNG tải lên; không reload; file giả bị từ chối |
+| GF10 Phản ứng quà (Demo) | PASS | Rose / Diamond / Legendary, có âm thanh, tự tắt, tắt DEMO thì không phản ứng |
+| GF11 Audio reaction có quyền | PASS | Micro giả lập của Chrome (đã cấp quyền) → visualizer + mức âm thật > 0 |
+| GF12 Hoạt động qua HTTPS | PASS | Không có localhost, tài nguyên dùng đường dẫn tương đối |
+| GF13 Thêm vào LIVE Studio | NOT IMPLEMENTED | Không chạy được LIVE Studio trong môi trường kiểm thử – cần thử thực tế |
+| GF14 Hiệu suất | PASS | ~9–11 % CPU main-thread, ~7 MB heap; chế độ máy yếu giảm hạt 96 → 26 @30 FPS; 0 lỗi console |
+| GF-DASH Dashboard | PASS | Bấm preset → overlay đổi ngay; kéo khung game bằng chuột → lưu & overlay cập nhật |
 
 ## Bảo mật
 
@@ -194,5 +221,5 @@ TypeScript ✔ · ESLint ✔ · 27 unit tests ✔ · build ✔ · e2e **18 PASS 
 - CSRF: kiểm tra `Origin` cho mọi request thay đổi dữ liệu; WebSocket Dashboard kiểm tra Origin.
 - Token overlay: 192-bit, tra cứu bằng hash, lưu mã hóa AES-256-GCM, thu hồi ngắt socket ngay.
 - Rate limiting: đăng ký, đăng nhập (theo IP và email), reset, simulator, API public, WebSocket upgrade.
-- Validate mọi input bằng zod; giới hạn body 64 KB; WebSocket payload 4 KB; URL avatar/ảnh/video chỉ http(s); layout ≤ 60 layer, nền ≤ 5 lớp, template ≤ 100, scene ≤ 60.
+- Validate mọi input bằng zod; giới hạn body 64 KB (ảnh upload ≤ 8 MB, kiểm tra theo nội dung file, không nhận SVG); WebSocket payload 4 KB; URL avatar/ảnh/video chỉ http(s); layout ≤ 60 layer, nền ≤ 5 lớp, template ≤ 100, scene ≤ 60.
 - Overlay render text bằng React (không `innerHTML`); Dashboard gửi `X-Frame-Options: DENY`.

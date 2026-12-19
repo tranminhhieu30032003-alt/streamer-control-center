@@ -1,6 +1,6 @@
 # Project Status
 
-Cập nhật: 19/12/2026 – sau Milestone 2.
+Cập nhật: 19/12/2026 – sau Milestone 2 + tính năng Gaming Animated Frame.
 
 | Module | Trạng thái | Ghi chú |
 |---|---|---|
@@ -9,17 +9,20 @@ Cập nhật: 19/12/2026 – sau Milestone 2.
 | C. Gift Alert – thông báo + hàng đợi FIFO + simulator | In Progress | Cơ bản M1; hiệu ứng/cấp độ/combo/âm thanh: M3 |
 | D. Gaming Background – 15 hiệu ứng, tối đa 5 lớp, chỉnh tốc độ/cường độ/mật độ/màu/độ sáng/hướng/blur, chế độ hiệu suất | Completed | M2, e2e FX15 |
 | Animation Library – 10 vào + 10 lặp | Completed | M2 |
+| Gaming Animated Frame – khung dọc 1080×1920, artwork động trên/dưới, vùng gameplay trong suốt, 8 preset, 9 artwork gốc nhiều lớp, 7 loại hạt, 10 hiệu ứng phép, phản ứng quà Rose/Đặc biệt/Legendary, audio reaction (Web Audio, chỉ tín hiệu thật), chế độ hiệu suất, khung căn chỉnh LIVE Studio | Completed | e2e GF1–GF12, GF14, GF-DASH. GF13 (thêm vào LIVE Studio) cần chủ dự án thử thực tế |
+| Artwork Library – tải ảnh JPG/PNG/WEBP (≤ 8 MB, kiểm tra theo nội dung file), đổi tên, phân loại 8 nhóm, yêu thích, xoá, chuyển động mặc định theo ảnh, preset cá nhân | Completed | Ảnh lưu trong PostgreSQL (bảng Media) |
+| Gaming Frame – Gift Goal / Follow Goal / Top Gifters ở phần dưới, ăn mừng khi đạt Goal | Pending | Cần module Goals (M3) |
 | Webcam Frame – 5 kiểu khung neon | Completed | M2 (chỉ là khung; camera thêm trong LIVE Studio) |
 | E. Chat Overlay – hiển thị realtime, chống XSS | In Progress | Cơ bản; animation/filter/keyword: M3 |
 | F. Goals & Leaderboard | Pending | M3 |
 | G. Music System / Visualizer | Pending | M4 |
-| H. Sound & Media Library (upload) | Pending | M4 – hiện ảnh/video dùng URL https |
+| H. Sound & Media Library (upload) | In Progress | Upload ảnh cho Artwork Library đã có (bảng Media); âm thanh/video/GIF và trang Media Library: M4 |
 | I. Scene Manager – 7 scene mẫu, chuyển scene realtime, lưu/đổi tên/xóa/tạo scene | Completed | M2, e2e SCENE. Không tự đổi scene của LIVE Studio |
 | J. Event Integration – adapter, WebSocket, reconnect, queue, dedupe, log, Demo Provider | Completed | M1 |
 | J. TikTok LIVE adapter thật | Blocked | Chưa có API công khai; cần chọn nguồn được hỗ trợ (M5) |
 | K. Account & Cloud Sync – đăng ký, đăng nhập, hồ sơ, đồng bộ overlay/template/scene/tùy chọn | Completed | e2e TEST 10 |
 | K. Cloud Storage (file upload) | Pending | M4 – cần cấu hình Storage |
-| Deploy HTTPS | Pending | M6 – cần domain/hosting của chủ dự án |
+| Deploy HTTPS | Completed | Railway: https://streamer-control-center-production.up.railway.app (tự deploy khi push main) |
 
-## Kiểm thử gần nhất (19/12/2026)
-TypeScript ✔ · ESLint ✔ · 27 unit tests ✔ · build production ✔ · e2e: 18 PASS, 0 FAIL, 3 NOT IMPLEMENTED (TEST 6, 7, 11).
+## Kiểm thử gần nhất (19/12/2026 – Gaming Animated Frame)
+TypeScript ✔ · ESLint ✔ · 40 unit tests ✔ · build production ✔ · e2e: 33 PASS, 0 FAIL, 4 NOT IMPLEMENTED (TEST 6, 7, 11, GF13).

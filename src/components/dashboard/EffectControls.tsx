@@ -36,12 +36,12 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
   return (
     <Field label={label}>
       <div className="flex items-center gap-2">
-        <Input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} className="h-9 w-12 shrink-0 p-1" />
+        <Input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} className="h-9 w-12! shrink-0 p-1" />
         <Input
           value={value}
           maxLength={7}
           onChange={(e) => /^#[0-9a-fA-F]{6}$/.test(e.target.value) && onChange(e.target.value.toUpperCase())}
-          className="font-mono text-xs"
+          className="min-w-0 font-mono text-xs"
         />
       </div>
     </Field>

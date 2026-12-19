@@ -11,13 +11,21 @@ export interface RenderSettings {
   editor: boolean;
   /** Bumping this replays entrance animations (Studio "play animation"). */
   animNonce: number;
+  /** Editor "Pause": freezes animations (canvas effects stop drawing new frames). */
+  paused: boolean;
+  /** URL of an uploaded media item (dashboard: session-authenticated; overlay: token-scoped). */
+  mediaUrl: (id: string) => string;
 }
+
+export const dashboardMediaUrl = (id: string) => `/api/media/${encodeURIComponent(id)}`;
 
 export const RenderCtx = createContext<RenderSettings>({
   displayScale: 1,
   perf: { mode: "balanced", fpsLimit: 60, reducedMotion: false, autoReduce: true },
   editor: false,
   animNonce: 0,
+  paused: false,
+  mediaUrl: dashboardMediaUrl,
 });
 
 export const useRender = () => useContext(RenderCtx);

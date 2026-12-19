@@ -273,6 +273,11 @@ function OverlayDetail({
           >
             Mở Studio
           </Link>
+          {(overlay.kind === "GAMING_FRAME" || overlay.config.frame) && (
+            <Link href={`/dashboard/gaming-frame?id=${overlay.id}`} className="inline-flex items-center rounded-xl border border-purple/50 px-4 py-2 text-sm text-text hover:bg-purple/10">
+              Chỉnh khung
+            </Link>
+          )}
           <Button
             variant="outline"
             busy={busy === "rotate"}

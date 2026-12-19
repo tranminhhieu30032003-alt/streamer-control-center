@@ -5,7 +5,9 @@ import type { ResolvedOverlayConfig } from "@/lib/overlay/config";
 import { BackgroundStack } from "./effects/EffectCanvas";
 import { configureQuality } from "./effects/ticker";
 import { ElementView } from "./elements/ElementView";
-import { RenderCtx, modeLimits, type RenderSettings } from "./RenderContext";
+import { frameClipPath } from "@/lib/overlay/frame";
+import { FrameLayer } from "./frame/FrameLayer";
+import { RenderCtx, dashboardMediaUrl, modeLimits, type RenderSettings } from "./RenderContext";
 
 /**
  * Renders an overlay at its native canvas size (width × height px) and scales it with a CSS
@@ -20,6 +22,9 @@ export function OverlayStage({
   editor = false,
   animNonce = 0,
   showBackground = true,
+  paused = false,
+  mediaUrl = dashboardMediaUrl,
+  frameAudioTest = false,
   children,
 }: {
   config: ResolvedOverlayConfig;
@@ -29,10 +34,18 @@ export function OverlayStage({
   editor?: boolean;
   animNonce?: number;
   showBackground?: boolean;
+  paused?: boolean;
+  mediaUrl?: (id: string) => string;
+  /** Editor only: let the frame open the audio input (otherwise only the live overlay does). */
+  frameAudioTest?: boolean;
   children?: ReactNode;
 }) {
   const perf = config.performance;
-  const settings = useMemo<RenderSettings>(() => ({ displayScale: scale, perf, editor, animNonce }), [scale, perf, editor, animNonce]);
+  const settings = useMemo<RenderSettings>(
+    () => ({ displayScale: scale, perf, editor, animNonce, paused, mediaUrl }),
+    [scale, perf, editor, animNonce, paused, mediaUrl],
+  );
+  const frame = config.frame?.enabled ? config.frame : null;
   useEffect(() => {
     if (!editor) configureQuality({ max: modeLimits(perf).maxQuality, auto: perf.autoReduce });
   }, [editor, perf]);
@@ -44,7 +57,16 @@ export function OverlayStage({
         style={{ width, height, transform: `scale(${scale})` }}
         data-stage
       >
-        {showBackground && <BackgroundStack layers={config.background.layers} enabled={config.background.enabled} />}
+        {showBackground &&
+          (frame ? (
+            // with a frame, the background is limited to the artwork areas (gameplay stays transparent)
+            <div style={{ position: "absolute", inset: 0, clipPath: frameClipPath(frame, width, height) }}>
+              <BackgroundStack layers={config.background.layers} enabled={config.background.enabled} />
+            </div>
+          ) : (
+            <BackgroundStack layers={config.background.layers} enabled={config.background.enabled} />
+          ))}
+        {frame && <FrameLayer frame={frame} width={width} height={height} showDemo={config.alerts.showDemo} audioTest={frameAudioTest} />}
         {config.layout.elements.map((el) => (
           <ElementView key={el.id} el={el} widgets={widgets} />
         ))}

@@ -33,6 +33,7 @@ export function OverlayRenderer({ token, initial }: { token: string; initial: Ov
   const bus = useMemo(() => new LiveBus(), []);
   const [debug] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("debug"));
   const [stats, setStats] = useState("");
+  const mediaUrl = useCallback((id: string) => `/api/public/overlay/${token}/media/${encodeURIComponent(id)}`, [token]);
 
   const reloadConfig = useCallback(async () => {
     const res = await fetch(`/api/public/overlay/${token}`, { cache: "no-store" });
@@ -110,10 +111,11 @@ export function OverlayRenderer({ token, initial }: { token: string; initial: Ov
       data-socket={socket}
       data-version={state.version}
       data-bg={bgEffects || "none"}
+      data-frame-enabled={config.frame?.enabled ? "on" : "off"}
     >
       <LiveBusCtx.Provider value={bus}>
         <div style={{ position: "absolute", left: offsetX, top: offsetY }}>
-          <OverlayStage config={config} width={width} height={height} scale={scale} />
+          <OverlayStage config={config} width={width} height={height} scale={scale} mediaUrl={mediaUrl} />
         </div>
       </LiveBusCtx.Provider>
       {debug && (

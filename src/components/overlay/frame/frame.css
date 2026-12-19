@@ -1,0 +1,420 @@
+/* Gaming Animated Frame – all motion is transform/opacity based (GPU friendly, never stretched). */
+
+.gf-root,
+.gf-over {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.gf-over {
+  overflow: visible;
+}
+.gf-box {
+  position: absolute;
+  overflow: hidden;
+}
+.gf-paused,
+.gf-paused * {
+  animation-play-state: paused !important;
+}
+.ov-reduced .gf-root *,
+.ov-reduced .gf-over * {
+  animation: none !important;
+}
+
+/* ── artwork motion ── */
+.gf-art {
+  position: absolute;
+  inset: 0;
+  transition: filter 0.6s ease;
+}
+.gf-layer {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  transform-origin: 50% var(--gf-focus, 50%);
+}
+.gf-layer img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% var(--gf-focus, 50%);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.gf-m-zoom .gf-layer {
+  animation: gf-zoom calc(20s / var(--gf-speed, 1)) ease-in-out infinite alternate;
+}
+.gf-m-pan .gf-layer {
+  animation: gf-pan calc(26s / var(--gf-speed, 1)) ease-in-out infinite alternate;
+}
+.gf-m-parallax .gf-layer {
+  animation: gf-parallax calc(24s / var(--gf-speed, 1)) ease-in-out infinite;
+}
+.gf-m-parallax .gf-layer[data-depth="0"] {
+  --gf-depth: 0.35;
+}
+.gf-m-parallax .gf-layer[data-depth="1"] {
+  --gf-depth: 0.75;
+}
+.gf-m-parallax .gf-layer[data-depth="2"] {
+  --gf-depth: 1.3;
+}
+@keyframes gf-zoom {
+  from {
+    transform: scale(1.02);
+  }
+  to {
+    transform: scale(calc(1.02 + var(--gf-amt) * 0.14));
+  }
+}
+@keyframes gf-pan {
+  from {
+    transform: scale(calc(1.03 + var(--gf-amt) * 0.12)) translateX(calc(var(--gf-amt) * -5%));
+  }
+  to {
+    transform: scale(calc(1.03 + var(--gf-amt) * 0.12)) translateX(calc(var(--gf-amt) * 5%));
+  }
+}
+@keyframes gf-parallax {
+  0%,
+  100% {
+    transform: scale(calc(1.04 + var(--gf-amt) * 0.08 * var(--gf-depth, 1))) translate(calc(var(--gf-amt) * var(--gf-depth, 1) * -1.6%), 0);
+  }
+  25% {
+    transform: scale(calc(1.04 + var(--gf-amt) * 0.08 * var(--gf-depth, 1))) translate(0, calc(var(--gf-amt) * var(--gf-depth, 1) * -0.8%));
+  }
+  50% {
+    transform: scale(calc(1.04 + var(--gf-amt) * 0.08 * var(--gf-depth, 1))) translate(calc(var(--gf-amt) * var(--gf-depth, 1) * 1.6%), 0);
+  }
+  75% {
+    transform: scale(calc(1.04 + var(--gf-amt) * 0.08 * var(--gf-depth, 1))) translate(0, calc(var(--gf-amt) * var(--gf-depth, 1) * 0.8%));
+  }
+}
+
+/* ── cinematic light sweep ── */
+.gf-sweep::before {
+  content: "";
+  position: absolute;
+  top: -50%;
+  bottom: -50%;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(100deg, transparent 0%, var(--gf-sweep) 50%, transparent 100%);
+  opacity: 0.22;
+  mix-blend-mode: screen;
+  transform: translateX(-120%) skewX(-18deg);
+  animation: gf-sweep calc(9s / var(--gf-speed, 1)) ease-in-out infinite;
+}
+@keyframes gf-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(330%) skewX(-18deg);
+  }
+}
+
+/* ── magic effects (sized to their area's focal box) ── */
+.gf-magic {
+  position: absolute;
+  pointer-events: none;
+}
+.gf-aura {
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--c1) 0%, color-mix(in srgb, var(--c2) 45%, transparent) 35%, transparent 70%);
+  opacity: calc(0.55 * var(--mi));
+  mix-blend-mode: screen;
+  animation: gf-pulse 3.6s ease-in-out infinite;
+}
+@keyframes gf-pulse {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: calc(0.4 * var(--mi));
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: calc(0.75 * var(--mi));
+  }
+}
+.gf-ring {
+  animation: gf-spin 22s linear infinite;
+  filter: drop-shadow(0 0 10px var(--c1));
+  opacity: calc(0.85 * var(--mi));
+}
+.gf-ring .rev {
+  animation: gf-spin 14s linear infinite reverse;
+  transform-origin: 50% 50%;
+}
+@keyframes gf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.gf-rays {
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--c1) 70%, transparent) 0deg 4deg, transparent 4deg 22deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.6) 30%, transparent 68%);
+  mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.6) 30%, transparent 68%);
+  mix-blend-mode: screen;
+  opacity: calc(0.45 * var(--mi));
+  animation: gf-spin 40s linear infinite;
+}
+.gf-orb {
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 34%, #fff 0%, var(--c1) 22%, color-mix(in srgb, var(--c2) 70%, transparent) 55%, transparent 72%);
+  box-shadow: 0 0 60px 10px color-mix(in srgb, var(--c1) 55%, transparent);
+  opacity: calc(0.9 * var(--mi));
+  animation: gf-float 5s ease-in-out infinite;
+}
+@keyframes gf-float {
+  0%,
+  100% {
+    transform: translateY(-6%) scale(1);
+  }
+  50% {
+    transform: translateY(6%) scale(1.06);
+  }
+}
+.gf-runes {
+  animation: gf-spin 30s linear infinite;
+}
+.gf-runes span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  color: var(--c1);
+  text-shadow: 0 0 12px var(--c1), 0 0 24px var(--c2);
+  font-family: "Segoe UI Symbol", "Noto Sans Runic", serif;
+  opacity: calc(0.85 * var(--mi));
+  animation: gf-flicker 2.6s ease-in-out infinite;
+}
+@keyframes gf-flicker {
+  0%,
+  100% {
+    opacity: calc(0.35 * var(--mi));
+  }
+  50% {
+    opacity: calc(0.95 * var(--mi));
+  }
+}
+.gf-waves i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid var(--c1);
+  box-shadow: 0 0 18px var(--c1), inset 0 0 18px color-mix(in srgb, var(--c2) 60%, transparent);
+  opacity: 0;
+  animation: gf-wave 3.6s ease-out infinite;
+}
+.gf-waves i:nth-child(2) {
+  animation-delay: 1.2s;
+}
+.gf-waves i:nth-child(3) {
+  animation-delay: 2.4s;
+}
+@keyframes gf-wave {
+  0% {
+    transform: scale(0.15);
+    opacity: calc(0.9 * var(--mi));
+  }
+  100% {
+    transform: scale(1.1);
+    opacity: 0;
+  }
+}
+
+/* ── energy line along the gameplay window ── */
+.gf-energy {
+  position: absolute;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, var(--c1) 20%, var(--c2) 50%, var(--c1) 80%, transparent);
+  box-shadow: 0 0 calc(12px + var(--gf-audio, 0) * 30px) var(--c1);
+  opacity: calc(0.6 + var(--gf-audio, 0) * 0.4);
+}
+.gf-energy::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 14%;
+  height: 10px;
+  border-radius: 10px;
+  background: radial-gradient(ellipse, #fff, var(--c1) 40%, transparent 70%);
+  animation: gf-run 2.8s linear infinite;
+}
+@keyframes gf-run {
+  from {
+    left: -14%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+/* ── text ── */
+.gf-texts {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1;
+}
+.gf-text {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ── gameplay border (drawn OUTSIDE the window – never over gameplay pixels) ── */
+.gf-border {
+  position: absolute;
+  border-style: solid;
+  border-image: linear-gradient(120deg, var(--c1), var(--c2), var(--c1)) 1;
+}
+.gf-border-glow {
+  position: absolute;
+}
+.gf-guide {
+  position: absolute;
+  outline: 4px dashed #00ff9c;
+  outline-offset: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: repeating-linear-gradient(45deg, rgba(0, 255, 156, 0.08) 0 24px, transparent 24px 48px);
+}
+.gf-guide span {
+  font: 700 34px/1.2 "Segoe UI", system-ui, sans-serif;
+  color: #00ff9c;
+  background: rgba(0, 0, 0, 0.6);
+  padding: 10px 18px;
+  border-radius: 10px;
+  text-align: center;
+}
+
+/* ── gift reactions (inside the clipped frame – never over gameplay) ── */
+.gf-rose {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  animation: gf-rose var(--dur, 3s) ease-out forwards;
+  filter: drop-shadow(0 0 10px rgba(255, 60, 120, 0.8));
+}
+@keyframes gf-rose {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(0.4);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1);
+    opacity: 0;
+  }
+}
+.gf-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.85), color-mix(in srgb, var(--c1) 50%, transparent) 40%, transparent 75%);
+  mix-blend-mode: screen;
+  animation: gf-flash 1.2s ease-out forwards;
+}
+@keyframes gf-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.gf-special .gf-art {
+  animation: gf-bright 3s ease-out;
+}
+@keyframes gf-bright {
+  0% {
+    filter: brightness(1);
+  }
+  15% {
+    filter: brightness(1.7) saturate(1.3);
+  }
+  100% {
+    filter: brightness(1);
+  }
+}
+.gf-gamewave {
+  position: absolute;
+  border: 6px solid var(--c1);
+  border-radius: 12px;
+  box-shadow: 0 0 40px var(--c1), inset 0 0 30px var(--c2);
+  animation: gf-gamewave 1.6s ease-out forwards;
+}
+.gf-gamewave.d2 {
+  animation-delay: 0.4s;
+  opacity: 0;
+}
+@keyframes gf-gamewave {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+.gf-legend {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 20%, rgba(255, 240, 200, 0.95), rgba(255, 200, 90, 0.5) 35%, transparent 70%),
+    radial-gradient(ellipse at 50% 85%, rgba(255, 240, 200, 0.9), rgba(255, 170, 60, 0.45) 35%, transparent 70%);
+  mix-blend-mode: screen;
+  animation: gf-legend 4.5s ease-out forwards;
+}
+.gf-legend-rays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2600px;
+  height: 2600px;
+  margin: -1300px 0 0 -1300px;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 230, 160, 0.5) 0deg 3deg, transparent 3deg 15deg);
+  mix-blend-mode: screen;
+  animation: gf-legend 4.5s ease-out forwards, gf-spin 12s linear infinite;
+}
+@keyframes gf-legend {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.gf-demo-tag {
+  position: absolute;
+  font: 800 22px/1 "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.1em;
+  color: #080b12;
+  background: #ffb020;
+  padding: 6px 10px;
+  border-radius: 6px;
+}

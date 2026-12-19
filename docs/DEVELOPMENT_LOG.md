@@ -1,5 +1,17 @@
 # Development Log
 
+## 19/12/2026 – Gaming Animated Frame
+- Loại overlay mới `GAMING_FRAME` (URL `/overlay/gaming-frame/<token>`), phần cấu hình `frame` (tuỳ chọn) dùng được cho mọi overlay. Migration `gaming_frame`: enum + bảng `Media`.
+- Renderer `src/components/overlay/frame/`: artwork nhiều lớp (parallax/zoom/pan bằng transform – không méo), ánh sáng quét, 7 loại hạt (canvas, dùng ticker chung, giới hạn theo chế độ hiệu suất + tự giảm), 10 hiệu ứng phép (4 tái dùng engine Gaming Background: sét, khói, lửa, cực quang), chữ, logo, thanh năng lượng, visualizer, viền neon nằm ngoài khung game, khung căn chỉnh.
+- Mọi thứ trang trí nằm trong một lớp có `clip-path` chỉ phủ vùng trên/dưới → vùng gameplay không bao giờ bị vẽ (kiểm chứng bằng pixel alpha = 0, kể cả khi có quà Legendary). Gaming Background trên overlay có khung cũng được cắt như vậy.
+- Phản ứng quà qua LiveBus sẵn có: Rose (theo tên), Đặc biệt / Legendary (theo giá trị quà, ngưỡng chỉnh được), âm thanh tổng hợp bằng Web Audio, tự tắt, nhãn DEMO, tôn trọng tuỳ chọn hiển thị DEMO.
+- Audio reaction: getUserMedia + AnalyserNode, chỉ phản ứng với tín hiệu thật; trạng thái `data-audio` (active/denied/unsupported).
+- 9 artwork gốc dạng SVG tạo bằng code (không dùng nhân vật có bản quyền), 8 preset; áp preset giữ nguyên vị trí khung game đã căn.
+- API Media (upload multipart, kiểm tra magic bytes, giới hạn 8 MB/ảnh, 60 ảnh, 150 MB/tài khoản), ảnh cho overlay qua link token.
+- Dashboard `/dashboard/gaming-frame`: 9 tab (Artwork Library, Top, Bottom, Gameplay Area, Animation, Particle, Gift Reaction, Audio Reaction, Export), preview trực tiếp kéo/đổi cỡ khung game, Preview / Play / Pause / Reset / Save Preset / Copy Overlay URL. Template/Scene lưu kèm khung.
+- Sửa lỗi có sẵn phát hiện khi kiểm thử: trạng thái provider có thể bị ghi đè sai thứ tự (CONNECTING ghi sau DEMO) → hàng đợi ghi trạng thái. ColorField tràn khung khi đặt trong lưới 2 cột.
+- Kiểm thử: tsc, eslint, 40 unit, build, e2e 33 PASS / 0 FAIL / 4 NOT IMPLEMENTED.
+
 ## 19/12/2026 – Milestone 2: Overlay Studio, Gaming Background, Animation, Scene Manager
 - Mô hình nội dung overlay mới: `background.layers[]` (≤5 lớp) + `layout.elements[]` (≤60 layer) + `performance`; tự chuyển đổi cấu hình M1.
 - 15 hiệu ứng nền: 12 Canvas2D + 3 WebGL; vòng animation dùng chung, giới hạn FPS, tự giảm chất lượng, reduced motion.

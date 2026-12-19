@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { MAX_EFFECT_LAYERS, effectLayerSchema, type EffectId } from "./effects";
+import { buildFrame, frameSchema } from "./frame";
 import { layoutSchema, type OverlayElement, type OverlayLayout } from "./elements";
 import { buildTemplate, defaultTemplateForKind } from "./templates";
 
-export const OVERLAY_KINDS = ["MAIN", "GIFT", "CHAT", "GOAL", "MUSIC", "BACKGROUND", "ALL_IN_ONE"] as const;
+export const OVERLAY_KINDS = ["MAIN", "GIFT", "CHAT", "GOAL", "MUSIC", "BACKGROUND", "ALL_IN_ONE", "GAMING_FRAME"] as const;
 export type OverlayKindName = (typeof OVERLAY_KINDS)[number];
 
 /** URL slug for each overlay kind: /overlay/<slug>/<token>. */
@@ -15,6 +16,7 @@ export const KIND_SLUG: Record<OverlayKindName, string> = {
   MUSIC: "music",
   BACKGROUND: "background",
   ALL_IN_ONE: "all",
+  GAMING_FRAME: "gaming-frame",
 };
 export const SLUG_KIND: Record<string, OverlayKindName> = Object.fromEntries(
   Object.entries(KIND_SLUG).map(([k, v]) => [v, k as OverlayKindName]),
@@ -28,6 +30,7 @@ export const KIND_LABEL: Record<OverlayKindName, string> = {
   MUSIC: "Music",
   BACKGROUND: "Background",
   ALL_IN_ONE: "All-in-One",
+  GAMING_FRAME: "Gaming Animated Frame",
 };
 
 export const RESOLUTION_PRESETS = [
@@ -92,6 +95,8 @@ export const overlayConfigSchema = z.object({
   layout: layoutSchema.optional(),
   alerts: alertsSchema.prefault({}),
   performance: performanceSchema.prefault({}),
+  /** Gaming Animated Frame (artwork around a transparent gameplay window). Absent = no frame. */
+  frame: frameSchema.optional(),
 });
 export type OverlayConfig = z.infer<typeof overlayConfigSchema>;
 export type ResolvedOverlayConfig = OverlayConfig & { layout: OverlayLayout };
@@ -102,6 +107,8 @@ export const overlayConfigPatchSchema = z.object({
   layout: layoutSchema.optional(),
   alerts: alertsSchema.partial().optional(),
   performance: performanceSchema.partial().optional(),
+  /** Replaces the frame section; null removes it. */
+  frame: frameSchema.nullable().optional(),
 });
 export type OverlayConfigPatch = z.infer<typeof overlayConfigPatchSchema>;
 
@@ -119,6 +126,7 @@ export function normalizeOverlayConfig(raw: unknown): OverlayConfig {
     layout: pick(layoutSchema, obj.layout),
     alerts: pick(alertsSchema, obj.alerts),
     performance: pick(performanceSchema, obj.performance),
+    frame: pick(frameSchema, obj.frame),
   });
 }
 
@@ -128,6 +136,7 @@ export function mergeOverlayConfig(current: OverlayConfig, patch: OverlayConfigP
     layout: patch.layout ?? current.layout,
     alerts: { ...current.alerts, ...patch.alerts },
     performance: { ...current.performance, ...patch.performance },
+    frame: patch.frame === null ? undefined : (patch.frame ?? current.frame),
   });
 }
 
@@ -141,7 +150,9 @@ export function resolveLayout(kind: OverlayKindName, width: number, height: numb
 
 /** Config for a brand-new overlay. */
 export function initialOverlayConfig(kind: OverlayKindName, width: number, height: number): ResolvedOverlayConfig {
-  return resolveLayout(kind, width, height, normalizeOverlayConfig({}));
+  const cfg = resolveLayout(kind, width, height, normalizeOverlayConfig({}));
+  if (kind === "GAMING_FRAME") return { ...cfg, frame: buildFrame("fantasy-warrior", width, height) };
+  return cfg;
 }
 
 /** Scales a layout when the canvas resolution changes (positions by axis, sizes uniformly). */
@@ -167,5 +178,7 @@ export function scaleLayout(layout: OverlayLayout, fromW: number, fromH: number,
 export const snapshotSchema = z.object({
   background: backgroundSchema,
   layout: layoutSchema,
+  /** Present when the snapshot was taken from an overlay with a Gaming Frame. */
+  frame: frameSchema.optional(),
 });
 export type OverlaySnapshot = z.infer<typeof snapshotSchema>;

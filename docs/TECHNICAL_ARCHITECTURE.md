@@ -63,6 +63,7 @@ Xem [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
   layout:      { elements: OverlayElement[≤60] }           # src/lib/overlay/elements.ts
   alerts:      { showDemo, durationMs }
   performance: { mode: quality|balanced|low-power, fpsLimit, reducedMotion, autoReduce }
+  frame?:      FrameConfig                                 # src/lib/overlay/frame.ts (Gaming Animated Frame)
 }
 ```
 
@@ -88,6 +89,49 @@ Xem [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
   chậm, giới hạn độ phân giải canvas theo chế độ hiệu suất, `prefers-reduced-motion` → khung tĩnh.
   Không có WebGL → layer để trống, overlay không lỗi.
 - Font Google tải theo nhu cầu chỉ khi layout dùng font đó.
+
+## Gaming Animated Frame
+
+Overlay loại `GAMING_FRAME` (URL `/overlay/gaming-frame/<token>`) – hoặc bất kỳ overlay nào có `config.frame`.
+
+```
+FrameConfig {
+  enabled, presetId, artwork: {kind: builtin|media, id}, bottomArtwork?,
+  game:   { aspect 16:9|16:10|1:1|custom, x, y, w, h, border {enabled,width,color,color2,glow} }
+  areas:  { link, top, bottom }            # chiều cao artwork trên/dưới (link = phủ tới mép khung game)
+  motion: { type none|zoom|pan|parallax, speed, amount, focusY, brightness, saturation, sweepColor }
+  particles: { type (7 loại), count ≤300, speed, size, opacity, color, color2, direction }
+  magic:  { color, color2, intensity }; top/bottom.magic: MagicId[≤3]
+  top:    { particles, lightSweep, streamerName, gameName, customText, font, glowColor, textX, textY }
+  bottom: { particles, lightSweep, energy, streamerName, logo, visualizer, font, glowColor, textX, textY }
+  gift:   { enabled, rose, special, legendary, sound, volume, specialMin, legendaryMin }
+  audio:  { enabled, sensitivity, particles, glow }
+  guide                                    # khung căn chỉnh (hiện cả trên stream, bật tạm thời)
+}
+```
+
+- Hình học: `clampGame` giữ khung game trong canvas và đúng tỉ lệ; `frameAreas` tính vùng trên/dưới;
+  `frameClipPath` tạo `clip-path: path()` chỉ phủ hai vùng đó.
+- `FrameLayer` (trong `OverlayStage`, nằm trên Background, dưới các layer Studio): toàn bộ artwork, hạt,
+  phép thuật, chữ, logo, visualizer và phản ứng quà nằm trong **một** lớp bị cắt bởi clip-path → không
+  thể vẽ vào vùng gameplay. Viền neon nằm ở lớp riêng, ôm **bên ngoài** mép khung game (glow cũng bị cắt
+  phần bên trong). Khi overlay có khung, Gaming Background cũng bị cắt theo clip-path.
+- Artwork có sẵn: SVG gốc tạo bằng code (`src/lib/overlay/artworks.ts`), mỗi artwork 3 lớp (bg/mid/fg)
+  cho parallax thật. Ảnh tải lên là một lớp: chuyển động nhẹ bằng scale đều + translate (không méo).
+- Chuyển động artwork/phép bằng CSS animation (transform/opacity); hạt bằng Canvas2D trên ticker dùng chung,
+  số hạt = count × hệ số chế độ (1 / 0.8 / 0.4) × chất lượng tự động; 4 hiệu ứng phép tái dùng
+  `EffectCanvas` của Gaming Background (sét, khói, lửa, cực quang).
+- Phản ứng quà: `useLive` (LiveBus có sẵn) → `giftTier()` (Rose theo tên; Đặc biệt/Legendary theo
+  unitValue × quantity) → hiệu ứng có thời hạn (≤ 4.5 s, tối đa 3 cùng lúc), âm thanh tổng hợp Web Audio.
+  Sự kiện demo chỉ hiển thị khi `alerts.showDemo`, kèm nhãn DEMO.
+- Audio reaction (`frame/audio.ts`): getUserMedia → AnalyserNode (48 dải), đếm tham chiếu, chỉ chạy trên
+  overlay (Dashboard chỉ khi bấm “Thử với micro”). Không có quyền → `denied`, khung không phản ứng.
+- Ảnh tải lên: bảng `Media` (bytea), kiểm tra magic bytes, Dashboard đọc `/api/media/:id` (phiên đăng nhập),
+  overlay đọc `/api/public/overlay/:token/media/:id` (chỉ ảnh cùng tài khoản). Id không đổi → cache dài.
+- Preset: 8 preset trong `FRAME_PRESETS`; preset cá nhân = Template có `frame`. Áp preset/template giữ
+  nguyên khung game đã căn chỉnh.
+- Lớp trong TikTok LIVE Studio: (1) overlay khung ở trên cùng, phủ toàn màn hình; (2) nguồn game bên dưới,
+  căn vào khung game; (3) webcam/widget đặt trong vùng artwork.
 
 ## Overlay Studio
 
