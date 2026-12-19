@@ -1,0 +1,186 @@
+// Streamer Control Center – database schema (Milestone 1: Core Foundation)
+// PostgreSQL + Prisma 7 (driver adapter @prisma/adapter-pg).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Accounts ─────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  displayName  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions       Session[]
+  resetTokens    PasswordResetToken[]
+  settings       UserSettings?
+  overlays       Overlay[]
+  liveSessions   LiveSession[]
+  events         StreamEvent[]
+  connections    ProviderConnection[]
+}
+
+/// Dashboard login session. Only the SHA-256 hash of the cookie token is stored.
+model Session {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  @@index([userId])
+}
+
+/// Cloud-synced personal preferences (theme, performance mode, ...).
+model UserSettings {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prefs     Json     @default("{}")
+  updatedAt DateTime @updatedAt
+}
+
+// ───────────────────────────── Overlays ─────────────────────────────
+
+enum OverlayKind {
+  MAIN
+  GIFT
+  CHAT
+  GOAL
+  MUSIC
+  BACKGROUND
+  ALL_IN_ONE
+}
+
+model Overlay {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      OverlayKind
+  name      String
+  width     Int         @default(1080)
+  height    Int         @default(1920)
+  /// Renderer configuration (validated by zod in src/lib/overlay/config.ts).
+  config    Json        @default("{}")
+  /// Incremented on every config change so renderers can detect stale state.
+  version   Int         @default(1)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  tokens OverlayToken[]
+
+  @@index([userId])
+}
+
+/// Public access token embedded in the overlay URL.
+/// tokenHash is used for lookup; tokenEnc (AES-256-GCM) lets the owner see the URL again.
+model OverlayToken {
+  id         String    @id @default(cuid())
+  overlayId  String
+  overlay    Overlay   @relation(fields: [overlayId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  tokenEnc   String
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+  lastSeenAt DateTime?
+
+  @@index([overlayId])
+}
+
+// ───────────────────────────── Events ─────────────────────────────
+
+model LiveSession {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  events StreamEvent[]
+
+  @@index([userId, startedAt])
+}
+
+enum EventType {
+  GIFT
+  CHAT
+  FOLLOW
+  LIKE
+  SHARE
+  VIEWER_COUNT
+  MEMBER
+  GOAL
+  MUSIC
+  CUSTOM
+}
+
+model StreamEvent {
+  id            String       @id @default(cuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  liveSessionId String?
+  liveSession   LiveSession? @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)
+  /// Provider that produced the event: "demo", "simulator", "tiktok-...".
+  provider      String
+  /// Provider-side event id (or generated id). Unique per user+provider → duplicate protection.
+  externalId    String
+  type          EventType
+  /// Demo/simulated events are never counted in real LIVE statistics.
+  isDemo        Boolean      @default(false)
+  payload       Json
+  occurredAt    DateTime
+  createdAt     DateTime     @default(now())
+
+  @@unique([userId, provider, externalId])
+  @@index([userId, isDemo, createdAt])
+  @@index([liveSessionId, type])
+}
+
+enum ConnectionStatus {
+  DISCONNECTED
+  CONNECTING
+  CONNECTED
+  RECONNECTING
+  DEMO
+  ERROR
+}
+
+/// Desired + observed state of an event provider for a user. No secrets are stored here.
+model ProviderConnection {
+  id         String           @id @default(cuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider   String
+  enabled    Boolean          @default(false)
+  status     ConnectionStatus @default(DISCONNECTED)
+  /// Non-secret provider options, e.g. { "uniqueId": "streamer_name" }.
+  options    Json             @default("{}")
+  lastError  String?
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([userId, provider])
+}

@@ -1,0 +1,229 @@
+/* Overlay runtime styles – intentionally tiny and framework-free (no dashboard CSS). */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+}
+body {
+  font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  color: #f5f7ff;
+  -webkit-font-smoothing: antialiased;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+::-webkit-scrollbar {
+  display: none;
+}
+
+.ov-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ov-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* ── Backgrounds ── */
+.bg-grid {
+  position: absolute;
+  inset: -50% -50% 0 -50%;
+  transform-origin: 50% 100%;
+  transform: perspective(60vh) rotateX(62deg);
+  background-image:
+    linear-gradient(var(--c1) 2px, transparent 2px),
+    linear-gradient(90deg, var(--c1) 2px, transparent 2px);
+  background-size: 6vh 6vh;
+  animation: grid-move calc(2s / var(--speed)) linear infinite;
+  mask-image: linear-gradient(to top, #000 10%, transparent 75%);
+  filter: drop-shadow(0 0 6px var(--c1));
+  top: 45%;
+}
+.bg-grid-glow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40%;
+  height: 12%;
+  background: radial-gradient(60% 100% at 50% 100%, var(--c2), transparent 70%);
+  opacity: 0.55;
+  filter: blur(18px);
+}
+@keyframes grid-move {
+  from { background-position: 0 0; }
+  to { background-position: 0 6vh; }
+}
+.bg-pulse {
+  position: absolute;
+  inset: -20%;
+  background:
+    radial-gradient(40% 40% at 25% 30%, var(--c1), transparent 70%),
+    radial-gradient(45% 45% at 75% 70%, var(--c2), transparent 70%);
+  filter: blur(40px);
+  animation: pulse-rot calc(14s / var(--speed)) linear infinite;
+}
+@keyframes pulse-rot {
+  0% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(180deg) scale(1.15); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+.reduced .bg-grid,
+.reduced .bg-pulse {
+  animation: none;
+}
+
+/* ── Gift alert (basic, Milestone 1) ── */
+.gift-wrap {
+  position: absolute;
+  left: 50%;
+  top: 12%;
+  transform: translateX(-50%);
+  width: min(86vw, 70vh);
+}
+.gift-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2.2vh;
+  padding: 2vh 2.6vh;
+  border-radius: 2.2vh;
+  background: linear-gradient(135deg, rgba(16, 23, 37, 0.88), rgba(8, 11, 18, 0.88));
+  border: 2px solid rgba(0, 229, 255, 0.55);
+  box-shadow: 0 0 3vh rgba(0, 229, 255, 0.35), inset 0 0 2vh rgba(168, 85, 247, 0.2);
+  animation: gift-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.gift-card.out {
+  animation: gift-out 0.35s ease-in both;
+}
+.gift-avatar {
+  flex: none;
+  width: 8vh;
+  height: 8vh;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 3.4vh;
+  background: linear-gradient(135deg, #00e5ff, #a855f7 60%, #ff3cac);
+  color: #080b12;
+  overflow: hidden;
+}
+.gift-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gift-user {
+  font-size: 2.2vh;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #00e5ff;
+  font-weight: 700;
+}
+.gift-name {
+  font-size: 3.4vh;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.gift-qty {
+  margin-left: auto;
+  font-size: 5vh;
+  font-weight: 900;
+  color: #ff3cac;
+  text-shadow: 0 0 2vh rgba(255, 60, 172, 0.7);
+}
+.demo-tag {
+  position: absolute;
+  top: -1.4vh;
+  right: 2vh;
+  font-size: 1.4vh;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  padding: 0.3vh 1vh;
+  border-radius: 0.6vh;
+  background: #a855f7;
+  color: #fff;
+}
+@keyframes gift-in {
+  from { opacity: 0; transform: translateY(-3vh) scale(0.85); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes gift-out {
+  to { opacity: 0; transform: translateY(-2vh) scale(0.95); }
+}
+
+/* ── Chat (basic, Milestone 1) ── */
+.chat-wrap {
+  position: absolute;
+  left: 3vw;
+  bottom: 4vh;
+  width: min(80vw, 60vh);
+  display: flex;
+  flex-direction: column;
+  gap: 1vh;
+}
+.chat-only .chat-wrap {
+  top: 2vh;
+  bottom: 2vh;
+  justify-content: flex-end;
+  width: calc(100vw - 6vw);
+}
+.chat-line {
+  display: flex;
+  gap: 1.2vh;
+  align-items: flex-start;
+  padding: 1vh 1.4vh;
+  border-radius: 1.4vh;
+  background: rgba(8, 11, 18, 0.72);
+  border-left: 3px solid #00e5ff;
+  font-size: 2vh;
+  line-height: 1.35;
+  animation: chat-in 0.3s ease-out both;
+}
+.chat-line.follow { border-left-color: #00ff9c; }
+.chat-line.gift { border-left-color: #ff3cac; }
+.chat-user {
+  font-weight: 700;
+  color: #00e5ff;
+  white-space: nowrap;
+}
+.chat-line.follow .chat-user { color: #00ff9c; }
+.chat-line.gift .chat-user { color: #ff3cac; }
+.chat-msg {
+  word-break: break-word;
+}
+.chat-demo {
+  font-size: 1.2vh;
+  font-weight: 800;
+  color: #a855f7;
+  letter-spacing: 0.1em;
+  align-self: center;
+}
+@keyframes chat-in {
+  from { opacity: 0; transform: translateX(-2vh); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.reduced .gift-card,
+.reduced .chat-line {
+  animation-duration: 0.01ms;
+}
+
+/* ── Debug status (only with ?debug=1) ── */
+.ov-debug {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font: 12px/1.4 ui-monospace, monospace;
+  background: rgba(0, 0, 0, 0.7);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
