@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
+import { voiceSettingsSchema } from "@/lib/voice/settings";
 import { db } from "@/server/db";
 import { requireUser } from "@/server/auth/guard";
 import { displayNameSchema } from "@/server/auth/validation";
@@ -9,6 +10,7 @@ const prefsSchema = z
   .object({
     performanceMode: z.boolean().optional(),
     reducedMotion: z.boolean().optional(),
+    chatVoice: voiceSettingsSchema.optional(),
   })
   .strict();
 

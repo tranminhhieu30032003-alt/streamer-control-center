@@ -1,5 +1,13 @@
 # Development Log
 
+## 23/12/2026 – Giọng đọc bình luận + nguồn bình luận TikFinity
+- Trang `/dashboard/chat-voice`: đọc bình luận bằng Web Speech API của trình duyệt (không cần API key). Chỉ tự chọn giọng tiếng Việt; không có thì báo và gợi ý Microsoft Edge.
+- Lọc trước khi đọc: link, emoji, chữ kéo dài, từ/người bị chặn, bình luận lặp, giãn cách mỗi người; mở rộng chữ viết tắt; hàng đợi bỏ câu cũ nhất khi quá tải.
+- Bộ đọc nằm ở khung Dashboard (`VoiceProvider`), chuyển trang không làm dừng; Web Locks để chỉ một tab đọc.
+- Nguồn bình luận thật: tab Dashboard đọc WebSocket nội bộ của TikFinity Desktop rồi gửi `POST /api/connections/tikfinity/events` vào đúng Event Processor. Chỉ báo "Đang nhận LIVE" khi đã có sự kiện LIVE thật.
+- Quyết định: giọng không phát từ overlay vì trình duyệt nhúng (OBS và tương tự) thường không có giọng đọc.
+- Chưa kiểm chứng: giọng thật, TikFinity thật và TikTok LIVE Studio (môi trường kiểm thử không chạy được).
+
 ## 19/12/2026 – Gaming Animated Frame
 - Loại overlay mới `GAMING_FRAME` (URL `/overlay/gaming-frame/<token>`), phần cấu hình `frame` (tuỳ chọn) dùng được cho mọi overlay. Migration `gaming_frame`: enum + bảng `Media`.
 - Renderer `src/components/overlay/frame/`: artwork nhiều lớp (parallax/zoom/pan bằng transform – không méo), ánh sáng quét, 7 loại hạt (canvas, dùng ticker chung, giới hạn theo chế độ hiệu suất + tự giảm), 10 hiệu ứng phép (4 tái dùng engine Gaming Background: sét, khói, lửa, cực quang), chữ, logo, thanh năng lượng, visualizer, viền neon nằm ngoài khung game, khung căn chỉnh.

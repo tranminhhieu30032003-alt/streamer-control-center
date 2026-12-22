@@ -9,6 +9,8 @@ import { useRealtime, useRealtimeMessages } from "@/components/dashboard/Realtim
 import { providerStatus, socketStatus } from "@/components/dashboard/status";
 import type { OverlayDTO, ProviderRow, StatsBucket, StatsDTO } from "@/components/dashboard/types";
 import { Button, Card, PageHeader, StatusBadge, cx } from "@/components/dashboard/ui";
+import { BRIDGE_STATUS } from "@/components/dashboard/voice/status";
+import { useVoice } from "@/components/dashboard/voice/VoiceProvider";
 
 export default function OverviewPage() {
   const { state, presence } = useRealtime();
@@ -59,6 +61,7 @@ export default function OverviewPage() {
   const tiktok = providers.find((p) => p.id === "tiktok");
   const demo = providers.find((p) => p.id === "demo");
   const ws = socketStatus(state);
+  const { bridge } = useVoice().state;
   const openOverlays = presence.filter((p) => p.connections > 0).length;
   const bucket: StatsBucket | undefined = stats ? (showDemo ? stats.demo : stats.real) : undefined;
 
@@ -83,11 +86,13 @@ export default function OverviewPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatusCard
           title="TikTok LIVE"
-          badge={tiktok ? providerStatus(tiktok.status) : { tone: "off", label: "Disconnected" }}
+          badge={bridge !== "off" ? BRIDGE_STATUS[bridge] : tiktok ? providerStatus(tiktok.status) : { tone: "off", label: "Disconnected" }}
           note={
             demo?.status === "DEMO"
               ? "Demo Provider đang chạy – không phải kết nối thật."
-              : (tiktok?.pendingReason ?? "Chưa có nguồn kết nối.")
+              : bridge !== "off"
+                ? "Bình luận lấy qua TikFinity Desktop trong tab này."
+                : (tiktok?.pendingReason ?? "Chưa có nguồn kết nối.")
           }
           extra={demo?.status === "DEMO" ? providerStatus("DEMO") : undefined}
           href="/dashboard/connections"

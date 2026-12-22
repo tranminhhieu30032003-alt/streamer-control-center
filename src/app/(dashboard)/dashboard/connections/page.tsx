@@ -1,16 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/components/dashboard/api";
 import { useRealtimeMessages } from "@/components/dashboard/RealtimeProvider";
 import { providerStatus } from "@/components/dashboard/status";
 import type { ProviderRow } from "@/components/dashboard/types";
 import { Button, Card, ErrorText, PageHeader, StatusBadge } from "@/components/dashboard/ui";
+import { BRIDGE_STATUS } from "@/components/dashboard/voice/status";
+import { useVoice } from "@/components/dashboard/voice/VoiceProvider";
 
 export default function ConnectionsPage() {
   const [providers, setProviders] = useState<ProviderRow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string>();
+  const bridge = BRIDGE_STATUS[useVoice().state.bridge];
 
   useEffect(() => {
     api<{ providers: ProviderRow[] }>("/api/connections").then((r) => setProviders(r.providers));
@@ -44,10 +48,14 @@ export default function ConnectionsPage() {
         {providers.map((p) => {
           const st = providerStatus(p.status);
           return (
-            <Card key={p.id} title={p.name} actions={p.available ? <StatusBadge tone={st.tone} pulse={p.status === "RECONNECTING"}>{st.label}</StatusBadge> : <StatusBadge tone="off">Chờ tích hợp</StatusBadge>}>
+            <Card key={p.id} title={p.name} actions={p.managedAt ? <StatusBadge tone={bridge.tone}>{bridge.label}</StatusBadge> : p.available ? <StatusBadge tone={st.tone} pulse={p.status === "RECONNECTING"}>{st.label}</StatusBadge> : <StatusBadge tone="off">Chờ tích hợp</StatusBadge>}>
               <p className="text-sm text-muted">{p.description}</p>
               {p.lastError && <p className="mt-2 text-xs text-red">Lỗi: {p.lastError}</p>}
-              {p.available ? (
+              {p.managedAt ? (
+                <Link href={p.managedAt} className="mt-4 inline-block text-sm text-cyan hover:underline">
+                  Mở phần kết nối
+                </Link>
+              ) : p.available ? (
                 <Button className="mt-4" variant={p.enabled ? "danger" : "primary"} busy={busy === p.id} onClick={() => toggle(p)}>
                   {p.enabled ? "Ngắt kết nối" : "Kết nối"}
                 </Button>
@@ -69,7 +77,7 @@ export default function ConnectionsPage() {
           <p>
             Ứng dụng này không bao giờ yêu cầu mật khẩu hay cookie TikTok của bạn. Adapter thật sẽ được viết ở Milestone 5 cho nguồn bạn chọn, chỉ cần tên kênh (uniqueId) và, nếu dịch vụ yêu cầu, API key lưu ở biến môi trường phía server.
           </p>
-          <p>Cho tới khi đó, trạng thái TikTok LIVE luôn là Disconnected; Demo Provider chỉ hiển thị là Demo Mode.</p>
+          <p>Hiện bình luận thật đi qua TikFinity Desktop trên máy của bạn. Kết nối trực tiếp TikTok LIVE vẫn là Disconnected; Demo Provider chỉ hiển thị là Demo Mode.</p>
         </div>
       </Card>
     </>

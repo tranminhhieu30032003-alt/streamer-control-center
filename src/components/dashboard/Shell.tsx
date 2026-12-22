@@ -8,6 +8,7 @@ import { RealtimeProvider, useRealtime } from "./RealtimeProvider";
 import { socketStatus } from "./status";
 import { StatusBadge, cx } from "./ui";
 import { api } from "./api";
+import { VoiceProvider, useVoice } from "./voice/VoiceProvider";
 
 export interface ShellUser {
   id: string;
@@ -18,10 +19,12 @@ export interface ShellUser {
 export function DashboardShell({ user, children }: { user: ShellUser; children: ReactNode }) {
   return (
     <RealtimeProvider>
-      <div className="flex min-h-screen">
-        <Sidebar user={user} />
-        <main className="min-w-0 flex-1 px-5 py-6 lg:px-10 lg:py-8">{children}</main>
-      </div>
+      <VoiceProvider>
+        <div className="flex min-h-screen">
+          <Sidebar user={user} />
+          <main className="min-w-0 flex-1 px-5 py-6 lg:px-10 lg:py-8">{children}</main>
+        </div>
+      </VoiceProvider>
     </RealtimeProvider>
   );
 }
@@ -31,6 +34,7 @@ function Sidebar({ user }: { user: ShellUser }) {
   const router = useRouter();
   const { state } = useRealtime();
   const ws = socketStatus(state);
+  const { state: voice } = useVoice();
   const [open, setOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -63,7 +67,7 @@ function Sidebar({ user }: { user: ShellUser }) {
         </div>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3">
           {NAV.map((item) => {
-            const active = item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href);
+            const active = item.href === "/dashboard" ? pathname === "/dashboard" : (pathname === item.href || pathname.startsWith(`${item.href}/`));
             return (
               <Link
                 key={item.href}
@@ -90,6 +94,12 @@ function Sidebar({ user }: { user: ShellUser }) {
               {ws.label}
             </StatusBadge>
           </div>
+          {voice.reading && (
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-muted">Giọng đọc</span>
+              <StatusBadge tone="ok">Đang bật</StatusBadge>
+            </div>
+          )}
           <div className="truncate font-medium text-text">{user.displayName}</div>
           <div className="truncate text-muted">{user.email}</div>
           <button onClick={logout} disabled={loggingOut} className="mt-3 text-muted underline-offset-4 hover:text-pink hover:underline">

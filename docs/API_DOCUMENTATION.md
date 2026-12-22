@@ -14,7 +14,7 @@ với mã 400 (dữ liệu sai), 401 (chưa đăng nhập), 403 (sai Origin), 40
 | GET | `/api/auth/me` | Người dùng hiện tại |
 | POST | `/api/auth/forgot-password` | `{email}` → gửi link (luôn trả 200, chống dò email) |
 | POST | `/api/auth/reset-password` | `{token, password}` |
-| GET/PATCH | `/api/account` | Hồ sơ + `prefs` (đồng bộ thiết bị) |
+| GET/PATCH | `/api/account` | Hồ sơ + `prefs` (đồng bộ thiết bị; `prefs.chatVoice` = cài đặt giọng đọc) |
 | POST | `/api/account/password` | Đổi mật khẩu |
 | GET/DELETE | `/api/account/sessions` | Danh sách thiết bị / đăng xuất thiết bị khác |
 
@@ -65,6 +65,7 @@ Template `GET /api/templates` trả thêm `hasFrame` cho từng template (preset
 | GET | `/api/stats` | Thống kê phiên, tách `real` / `demo` |
 | POST | `/api/live-session` | Bắt đầu / kết thúc phiên LIVE |
 | POST | `/api/simulator` | Gửi sự kiện thử (luôn `isDemo`) |
+| POST | `/api/connections/tikfinity/events` | `{comments: [{externalId, username, displayName?, userId?, avatarUrl?, message}]}` (tối đa 30) – bình luận thật do tab Dashboard chuyển từ TikFinity Desktop; chống trùng theo `externalId` |
 | GET/POST | `/api/connections` | Trạng thái provider / `{provider, action: connect \| disconnect}` |
 
 ## Public (không cần đăng nhập)
