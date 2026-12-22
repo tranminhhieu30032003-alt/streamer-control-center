@@ -7,6 +7,8 @@ export interface ProviderInfo {
   description: string;
   available: boolean;
   isDemo: boolean;
+  /** The connection runs in the streamer's dashboard tab, not on the server; managed on this page. */
+  managedAt?: string;
   /** Shown when available=false. */
   pendingReason?: string;
 }
@@ -23,6 +25,14 @@ export const PROVIDERS: ProviderInfo[] = [
     description: "Sinh sự kiện giả lập liên tục để thử overlay. Dữ liệu luôn gắn nhãn DEMO và không tính vào thống kê LIVE.",
     available: true,
     isDemo: true,
+  },
+  {
+    id: "tikfinity",
+    name: "TikFinity Desktop",
+    description: "Nhận bình luận TikTok LIVE thật từ ứng dụng TikFinity chạy trên máy đang live. Hiện chỉ nhận bình luận, chưa nhận quà.",
+    available: false,
+    isDemo: false,
+    managedAt: "/dashboard/chat-voice",
   },
   {
     id: "tiktok",

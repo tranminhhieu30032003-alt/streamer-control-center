@@ -13,6 +13,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { WebSocketServer } from "ws";
 import { EFFECT_IDS, newEffectLayer, type EffectId } from "../src/lib/overlay/effects";
 import { OVERLAY_PRESETS } from "../src/lib/overlay/templates";
 import type { FrameConfig } from "../src/lib/overlay/frame";
@@ -828,6 +829,117 @@ async function main() {
     await fctx.close();
   }
 
+  // Comment reader. The speech engine is stubbed (headless Chrome has no voices) and TikFinity is
+  // played by a local WebSocket server; everything between them is the real app.
+  {
+    const vctx = await browser.createBrowserContext();
+    const v = await vctx.newPage();
+    const verrs: string[] = [];
+    v.on("pageerror", (e) => verrs.push(String(e)));
+    await v.setViewport({ width: 1500, height: 1000 });
+    // A string, not a function: tsx rewrites named classes/functions with a helper the page lacks.
+    await v.evaluateOnNewDocument(`(() => {
+      window.__spoken = [];
+      window.__overlap = 0;
+      let active = 0;
+      const voices = [
+        { voiceURI: "en-test", name: "Test English", lang: "en-US" },
+        { voiceURI: "vi-test", name: "Test Vietnamese", lang: "vi-VN" },
+      ];
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+      Object.defineProperty(window, "speechSynthesis", {
+        value: {
+          getVoices: () => voices,
+          addEventListener() {},
+          removeEventListener() {},
+          cancel() {},
+          speak(u) {
+            if (active++) window.__overlap++;
+            window.__spoken.push(u.voice.lang + "|" + u.text);
+            setTimeout(() => { active--; u.onend(); }, 120);
+          },
+        },
+      });
+    })()`);
+    const spoken = () => v.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
+    const chat = (message: string) => me.req("POST", "/api/simulator", { type: "CHAT", username: "ban_test", message });
+
+    await test("VOICE1", "Giọng đọc: đọc bình luận Demo, lọc từ cấm, giữ khi chuyển trang", async () => {
+      await v.goto(`${BASE}/login`, { waitUntil: "networkidle2" });
+      await v.type('input[name="email"]', email);
+      await v.type('input[name="password"]', password);
+      await v.click('button[type="submit"]');
+      await v.waitForFunction(`location.pathname === "/dashboard"`, { timeout: 10000 });
+      await v.goto(`${BASE}/dashboard/chat-voice`, { waitUntil: "networkidle2" });
+      await chat("trước khi bật");
+      await v.waitForSelector('[data-testid="voice-toggle"]:not([disabled])');
+      await v.click('[data-testid="voice-toggle"]');
+      await sleep(300);
+      await chat("Hay quáaaa 🔥 ko tin đc");
+      await chat("vcl luôn");
+      await chat("câu thứ hai");
+      await waitFor(v, `window.__spoken.length >= 2 && document.querySelector('[data-testid="voice-log"]').innerText.includes("từ bị chặn")`);
+      await shot(v, "dashboard-chat-voice");
+      // client-side navigation must not stop the voice
+      await v.click('aside a[href="/dashboard/simulator"]');
+      await v.waitForFunction(`location.pathname === "/dashboard/simulator"`);
+      await chat("sau khi chuyển trang");
+      await waitFor(v, `window.__spoken.length >= 3`);
+      const list = await spoken();
+      const want = ["Hay quá không tin được", "câu thứ hai", "sau khi chuyển trang"].map((t) => `vi-VN|ban test nói: ${t}`);
+      assert(JSON.stringify(list) === JSON.stringify(want), `spoken ${JSON.stringify(list)}`);
+      return `Đọc đúng thứ tự ${list.length} câu bằng giọng vi-VN (bộ phát âm giả lập), bỏ câu có từ cấm, vẫn đọc khi sang trang khác`;
+    });
+
+    await test("VOICE2", "Giọng đọc: bình luận qua TikFinity (giả lập) → sự kiện thật → đọc, chống trùng, kết nối lại", async () => {
+      const port = PORT + 57;
+      let wss = new WebSocketServer({ port, host: "127.0.0.1" });
+      const send = (event: string, data: object) => wss.clients.forEach((c) => c.send(JSON.stringify({ event, data })));
+      const status = (t: string) => waitFor(v, `document.querySelector('[data-testid="bridge-status"]')?.innerText.includes(${JSON.stringify(t)})`, 15000);
+      try {
+        await v.click('aside a[href="/dashboard/chat-voice"]');
+        await v.waitForSelector('[data-testid="bridge-port"]:not([disabled])');
+        await v.click('[data-testid="bridge-port"]', { count: 3 });
+        await v.keyboard.type(String(port));
+        await v.keyboard.press("Tab");
+        await waitFor(v, `document.querySelector('[data-testid="voice-save"]')?.innerText === "Đã lưu"`);
+        await v.click('[data-testid="bridge-toggle"]');
+        await status("chờ LIVE"); // an open socket alone must not look like a LIVE connection
+        const before = (await me.req<{ real: { comments: number } }>("GET", "/api/stats")).data.real.comments;
+        const msg = { comment: "chào từ LIVE", uniqueId: "nguoixem", nickname: "Người Xem", msgId: `m-${Date.now()}` };
+        send("chat", msg);
+        send("chat", msg);
+        await status("Đang nhận LIVE");
+        await waitFor(v, `window.__spoken.at(-1) === "vi-VN|Người Xem nói: chào từ LIVE"`);
+        wss.clients.forEach((c) => c.terminate());
+        await new Promise((r) => wss.close(r));
+        await status("thử lại");
+        wss = new WebSocketServer({ port, host: "127.0.0.1" });
+        await status("chờ LIVE");
+        send("chat", { ...msg, comment: "đã kết nối lại", msgId: `n-${Date.now()}` });
+        await waitFor(v, `window.__spoken.at(-1) === "vi-VN|Người Xem nói: đã kết nối lại"`);
+        await sleep(500);
+        const after = (await me.req<{ real: { comments: number } }>("GET", "/api/stats")).data.real.comments;
+        assert(after - before === 2, `real comments +${after - before}`);
+        assert((await spoken()).length === 5, `spoken ${(await spoken()).length}`);
+        assert((await v.evaluate(() => (window as unknown as { __overlap: number }).__overlap)) === 0, "voices overlapped");
+        const acc = await me.req<{ prefs: { chatVoice?: { tikfinityPort: number } } }>("GET", "/api/account");
+        assert(acc.data.prefs.chatVoice?.tikfinityPort === port, "settings not synced");
+        await v.click('[data-testid="voice-toggle"]');
+        await chat("sau khi dừng");
+        await sleep(500);
+        assert((await spoken()).length === 5, "kept reading after stop");
+        assert(verrs.length === 0, verrs.join(" | "));
+        return "Mở cổng chưa có LIVE → không báo đã nhận LIVE; gửi trùng 2 lần chỉ đọc và đếm 1; tự kết nối lại; cài đặt lưu trên tài khoản; dừng thì im";
+      } finally {
+        wss.clients.forEach((c) => c.terminate());
+        wss.close();
+      }
+    });
+    record("VOICE3", "Giọng đọc: TikFinity Desktop + phiên LIVE thật", "NOT IMPLEMENTED", "Không chạy được TikFinity (Windows) trong môi trường kiểm thử – cần thử trên máy live");
+    await vctx.close();
+  }
+
   // Dashboard UI smoke test with screenshots
   await test("UI", "Dashboard: đăng nhập bằng form, sidebar, trạng thái realtime", async () => {
     const ctx = await browser.createBrowserContext();
@@ -843,7 +955,7 @@ async function main() {
     await d.waitForFunction(`document.body.innerText.includes("Connected") && document.body.innerText.includes("Event Connections")`, { timeout: 10000 });
     const navCount = await d.$$eval("aside nav a", (a) => a.length);
     const text = await d.evaluate(() => document.body.innerText);
-    assert(navCount === 14, `sidebar items ${navCount}`);
+    assert(navCount === 15, `sidebar items ${navCount}`);
     const tiktokCard = text.match(/TikTok LIVE[\s\S]{0,80}/i)?.[0] ?? "";
     assert(/Disconnected/i.test(tiktokCard) && !/\bConnected\b/.test(tiktokCard.replace(/Disconnected/gi, "")), `TikTok card: ${tiktokCard}`);
     await sleep(800);
@@ -860,7 +972,7 @@ async function main() {
       await shot(d, name);
     }
     await ctx.close();
-    return "Form login hoạt động, 14 mục sidebar, WebSocket Connected, TikTok LIVE hiển thị Disconnected (không giả Connected)";
+    return "Form login hoạt động, 15 mục sidebar, WebSocket Connected, TikTok LIVE hiển thị Disconnected (không giả Connected)";
   });
 
   await browser.close();

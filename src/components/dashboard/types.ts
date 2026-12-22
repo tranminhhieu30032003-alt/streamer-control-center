@@ -23,6 +23,7 @@ export interface ProviderRow {
   description: string;
   available: boolean;
   isDemo: boolean;
+  managedAt?: string;
   pendingReason?: string;
   enabled: boolean;
   status: ConnectionStatusName;

@@ -14,6 +14,7 @@ export const NAV: NavItem[] = [
   { href: "/dashboard/overlays", label: "Overlay Studio", icon: "▣", milestone: 1 },
   { href: "/dashboard/gift-alerts", label: "Gift Alerts", icon: "✦", milestone: 3 },
   { href: "/dashboard/chat", label: "Chat Overlay", icon: "☰", milestone: 3 },
+  { href: "/dashboard/chat-voice", label: "Giọng đọc bình luận", icon: "◉", milestone: 2 },
   { href: "/dashboard/background", label: "Gaming Background", icon: "◐", milestone: 1 },
   { href: "/dashboard/gaming-frame", label: "Gaming Animated Frame", icon: "⬒", milestone: 2 },
   { href: "/dashboard/goals", label: "Goals & Leaderboard", icon: "▲", milestone: 3 },

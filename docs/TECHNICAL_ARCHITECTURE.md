@@ -23,6 +23,23 @@ EventProvider (DemoProvider, TikTok adapter*, …)
 
 Simulator (`POST /api/simulator`) đi qua đúng `ingestEvent()` với provider `simulator`, `isDemo = true`.
 
+## Giọng đọc bình luận và TikFinity Desktop
+
+```
+TikFinity Desktop (máy live, ws://127.0.0.1:21213/)
+  └─ TikfinityBridge (tab Dashboard)      src/components/dashboard/voice/tikfinity-bridge.ts
+       └─ POST /api/connections/tikfinity/events → ingestEvent(provider "tikfinity", isDemo=false)
+            └─ bus → WebSocket → Overlay chat, thống kê, và VoiceController
+                 └─ CommentFilter → SpeechQueue → speechSynthesis   src/lib/voice/, .../voice/speech.ts
+```
+
+- Server trên cloud không truy cập được cổng nội bộ của máy live, nên cầu nối phải chạy trong trình duyệt trên máy đó.
+  Trang HTTPS được phép mở `ws://127.0.0.1`; trình duyệt Chromium mới hỏi quyền truy cập thiết bị.
+- Định dạng tin nhắn `{event, data}` và cổng 21213 theo các dự án cộng đồng; TikFinity không công bố tài liệu đầy đủ.
+- Trạng thái cầu nối thuộc về tab, không lưu ở server, để không còn báo đã kết nối khi tab đã đóng.
+- Đóng tab Dashboard: giọng và cầu nối dừng; overlay vẫn chạy.
+- Cài đặt: `UserSettings.prefs.chatVoice` (`src/lib/voice/settings.ts`).
+
 ## Lệnh từ Dashboard
 
 | Lệnh | API | Bus message | Overlay nhận |
